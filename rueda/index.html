@@ -194,6 +194,12 @@ button.s{min-height:44px;padding:0 14px;border-radius:8px;border:1px solid #444;
 button.s:hover{border-color:var(--cel)}
 .hint{font-size:13px;color:#9a9a9a;line-height:1.5;margin-top:8px}
 #panel a{color:var(--cel)}
+.sndrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;border-top:1px solid #222;padding:10px 0}
+.sndrow .sl{font:600 15px Inter,sans-serif;color:#fff;flex:0 0 190px}
+.sndrow .ss{font:500 12px 'JetBrains Mono',monospace;color:#9a9a9a;flex:1 1 160px}
+.sndrow .sb{display:flex;gap:6px;flex-wrap:wrap}
+label.s{display:inline-flex;align-items:center}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .kbd{font-family:'JetBrains Mono',monospace;background:#222;border:1px solid #444;border-radius:4px;padding:1px 6px;font-size:12px;color:#ddd}
 #edTable{width:100%;border-collapse:collapse;margin-top:8px}
 #edTable td,#edTable th{border-top:1px solid #222;padding:6px 4px;vertical-align:top;font-size:14px}
@@ -270,12 +276,21 @@ button.s:hover{border-color:var(--cel)}
         <div><label class="f" for="inTime">Tiempo (segundos)</label><input class="t" id="inTime" type="number" min="30" max="600" step="10" value="150"></div>
         <div><label class="f" for="inSound">Sonidos</label><select class="t" id="inSound"><option value="1">En esta ventana</option><option value="0">Silenciados aquí</option></select></div>
       </div>
+      <label class="f" for="inVol">Volumen de los sonidos</label>
+      <input id="inVol" type="range" min="0" max="100" value="80" style="width:100%;accent-color:#F09C00">
       <div class="row" style="margin-top:14px">
         <button class="s" id="bReveal" type="button">Mostrar respuesta</button>
       </div>
       <div class="hint"><b>Overlay sobre cámara:</b> con el link <a href="#overlay">Overlay sobre cámara</a> la rueda queda sin fondo, alrededor del invitado; ponela como fuente de navegador encima de la cámara en OBS. <br><b>Para OBS:</b> agregá una <i>Fuente de navegador</i> con el link de <a href="#pantalla">Solo pantalla</a> (1920 × 1080) y manejá el juego desde este panel en tu navegador. Las dos ventanas tienen que estar en la misma compu y el mismo navegador; si no, usá la opción <i>Interactuar</i> de OBS y los atajos de teclado.</div>
     </section>
   </div>
+
+  <section class="box" style="margin-top:20px" aria-labelledby="h-snd">
+    <h2 id="h-snd">Sonidos propios</h2>
+    <div class="hint" style="margin-top:0">Si no cargás nada, suenan los efectos de la rueda. Podés reemplazar cada uno por un audio tuyo (mp3, wav u ogg):</div>
+    <div id="sndRows"></div>
+    <div class="hint"><b>Para que suenen en OBS:</b> lo que subís acá queda guardado solo en este navegador. Para la fuente de navegador de OBS, subí los audios al repo de GitHub dentro de la carpeta <span class="kbd">rueda/sonidos/</span> con estos nombres: <span class="kbd">acierto.mp3</span> <span class="kbd">error.mp3</span> <span class="kbd">paso.mp3</span> <span class="kbd">tic.mp3</span> <span class="kbd">inicio.mp3</span> <span class="kbd">completa.mp3</span> <span class="kbd">tiempo.mp3</span>. La rueda los toma sola al abrir. El repo es público: cualquiera que entre puede descargar esos archivos.</div>
+  </section>
 
   <section class="box" style="margin-top:20px" aria-labelledby="h-ed">
     <h2 id="h-ed">Editor de ruedas</h2>
@@ -347,8 +362,9 @@ function act(kind){
     if(S.done) return;
     if(S.reveal==='show'){ S.reveal=''; commit(); return; }
     if(S.reveal){ S.reveal=''; const n=nextIndex(S.cur); if(n<0){ S.done=true; } else S.cur=n; startClock(); commit(); return; }
+    const fresh=!S.running && !S.st.some(Boolean) && S.remaining>=S.total*1000;
     if(S.running) pauseClock(); else startClock();
-    fx('tick'); commit(); return;
+    fx(fresh?'start':'tick'); commit(); return;
   }
   if(S.done) return;
   if(kind==='undo'){ const h=S.hist.pop(); if(h){ const o=JSON.parse(h); S.st=o.st; S.cur=o.cur; S.reveal=o.reveal; S.done=false; } commit(); return; }
@@ -363,18 +379,71 @@ function act(kind){
 }
 
 /* ---------- sounds (WebAudio) ---------- */
-let AC=null;
+let AC=null, MASTER=null, NOISE=null;
+const SND_KEYS={ok:'acierto',bad:'error',pas:'paso',tick:'tic',start:'inicio',end:'completa',buzz:'tiempo'};
+const SND_LABEL={ok:'Acierto',bad:'Error',pas:'Paso',tick:'Últimos 10 segundos',start:'Arranque',end:'Rueda completa',buzz:'Se acabó el tiempo'};
+const custom={}; // kind -> objectURL (subido) o url del repo
+function vol(){ return Math.max(0,Math.min(1,(parseInt($('inVol').value,10)||0)/100)); }
+function ac(){ if(!AC){ AC=new (window.AudioContext||window.webkitAudioContext)(); MASTER=AC.createGain(); MASTER.connect(AC.destination);
+  const n=AC.createBuffer(1,AC.sampleRate*2,AC.sampleRate), d=n.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1; NOISE=n; }
+  MASTER.gain.value=vol(); if(AC.state==='suspended') AC.resume(); return AC; }
 function sfx(kind){
   if($('inSound').value!=='1') return;
-  try{ AC=AC||new (window.AudioContext||window.webkitAudioContext)(); }catch(e){return;}
+  if(custom[kind]){ try{ const a=new Audio(custom[kind]); a.volume=vol(); a.play().catch(()=>synth(kind)); return; }catch(e){} }
+  synth(kind);
+}
+function synth(kind){
+  try{ ac(); }catch(e){ return; }
   const t=AC.currentTime;
-  const tone=(f,d,type,g,at)=>{const o=AC.createOscillator(),gn=AC.createGain();o.type=type;o.frequency.setValueAtTime(f,t+at);gn.gain.setValueAtTime(0.0001,t+at);gn.gain.exponentialRampToValueAtTime(g,t+at+0.01);gn.gain.exponentialRampToValueAtTime(0.0001,t+at+d);o.connect(gn).connect(AC.destination);o.start(t+at);o.stop(t+at+d+0.05);};
-  if(kind==='ok'){tone(880,.18,'sine',.3,0);tone(1320,.3,'sine',.25,.1);}
-  if(kind==='bad'){tone(160,.45,'square',.18,0);tone(120,.45,'square',.12,.05);}
-  if(kind==='pas'){tone(520,.12,'triangle',.22,0);tone(390,.16,'triangle',.18,.09);}
-  if(kind==='tick'){tone(1000,.05,'square',.08,0);}
-  if(kind==='end'){[523,659,784,1047].forEach((f,i)=>tone(f,.35,'sine',.22,i*.12));}
-  if(kind==='buzz'){tone(220,.9,'sawtooth',.16,0);}
+  const env=(node,g,at,att,dec)=>{ const gn=AC.createGain(); gn.gain.setValueAtTime(0.0001,t+at); gn.gain.exponentialRampToValueAtTime(g,t+at+att); gn.gain.exponentialRampToValueAtTime(0.0001,t+at+att+dec); node.connect(gn).connect(MASTER); return gn; };
+  const osc=(f,type,g,at,dur,att=0.005,f2)=>{ const o=AC.createOscillator(); o.type=type; o.frequency.setValueAtTime(f,t+at); if(f2) o.frequency.exponentialRampToValueAtTime(f2,t+at+dur); env(o,g,at,att,dur); o.start(t+at); o.stop(t+at+att+dur+0.05); };
+  const bell=(f,g,at,dur)=>{ [1,2.01,3.02,4.2].forEach((m,i)=>osc(f*m,'sine',g/(i*1.6+1),at,dur*(1-i*0.15))); };
+  const noise=(g,at,dur,fFrom,fTo,q=1.2,type='bandpass')=>{ const s=AC.createBufferSource(); s.buffer=NOISE; const bq=AC.createBiquadFilter(); bq.type=type; bq.Q.value=q; bq.frequency.setValueAtTime(fFrom,t+at); bq.frequency.exponentialRampToValueAtTime(fTo,t+at+dur); s.connect(bq); env(bq,g,at,dur*0.35,dur*0.65); s.start(t+at); s.stop(t+at+dur+0.1); };
+  if(kind==='ok'){ // campana brillante de acierto + brillo
+    bell(1046.5,.35,0,.5); bell(1568,.32,.09,.7); osc(2093,'triangle',.08,.09,.6); noise(.12,.05,.35,6000,12000,0.7,'highpass'); }
+  if(kind==='bad'){ // chicharra de concurso
+    [110,116.5,220].forEach(f=>osc(f,'sawtooth',.22,0,.75,.01)); osc(55,'square',.18,0,.75,.01); }
+  if(kind==='pas'){ // swoosh + dos notas descendentes
+    noise(.5,0,.45,400,5000,0.9); osc(784,'triangle',.25,.05,.14); osc(523,'triangle',.25,.19,.22); }
+  if(kind==='tick'){ // tic de reloj tipo bloque de madera
+    osc(1800,'square',.18,0,.03,.001); osc(900,'sine',.2,0,.06,.001); }
+  if(kind==='start'){ // subida de arranque
+    noise(.35,0,.6,200,8000,0.8); osc(220,'sawtooth',.12,0,.6,.02,880); bell(880,.3,.55,.6); bell(1318.5,.28,.68,.8); }
+  if(kind==='end'){ // fanfarria de rueda completa
+    const n=[523.25,659.25,783.99,1046.5,1318.5]; n.forEach((f,i)=>{ osc(f,'sawtooth',.09,i*.11,.35,.01); bell(f,.22,i*.11,.5); });
+    [523.25,659.25,783.99,1046.5].forEach(f=>osc(f,'triangle',.12,.62,1.4,.02)); noise(.15,.6,1.2,3000,9000,0.5,'highpass'); }
+  if(kind==='buzz'){ // alarma de tiempo cumplido
+    for(let i=0;i<3;i++){ [440,466].forEach(f=>osc(f,'square',.16,i*.32,.24,.005)); } osc(110,'sawtooth',.2,.96,.9,.01); }
+}
+/* sonidos propios: 1) subidos en este navegador (IndexedDB) 2) archivos del repo en sonidos/ */
+const IDB={db:null,open(){return new Promise(r=>{ if(this.db) return r(this.db); try{ const q=indexedDB.open('rueda-tropa',1); q.onupgradeneeded=()=>q.result.createObjectStore('snd'); q.onsuccess=()=>{this.db=q.result;r(this.db);}; q.onerror=()=>r(null);}catch(e){r(null);} });},
+  async get(k){const db=await this.open(); if(!db) return null; return new Promise(r=>{try{const g=db.transaction('snd').objectStore('snd').get(k); g.onsuccess=()=>r(g.result||null); g.onerror=()=>r(null);}catch(e){r(null);}});},
+  async set(k,v){const db=await this.open(); if(!db) return false; return new Promise(r=>{try{const tx=db.transaction('snd','readwrite'); v===null? tx.objectStore('snd').delete(k) : tx.objectStore('snd').put(v,k); tx.oncomplete=()=>r(true); tx.onerror=()=>r(false);}catch(e){r(false);}});}};
+async function loadCustom(){
+  for(const k of Object.keys(SND_KEYS)){
+    const blob=await IDB.get(k);
+    if(blob){ custom[k]=URL.createObjectURL(blob); setSndState(k,'Archivo propio cargado'); continue; }
+    const url=`sonidos/${SND_KEYS[k]}.mp3`;
+    await new Promise(res=>{ const a=new Audio(); let done=false; const fin=ok=>{ if(done) return; done=true; if(ok){ custom[k]=url; setSndState(k,'Desde la carpeta sonidos/'); } else { delete custom[k]; setSndState(k,'Sonido de la rueda'); } res(); };
+      a.oncanplaythrough=()=>fin(true); a.onerror=()=>fin(false); setTimeout(()=>fin(false),2500); a.preload='auto'; a.src=url; });
+  }
+}
+function setSndState(k,txt){ const el=document.getElementById('st_'+k); if(el) el.textContent=txt; }
+function buildSndPanel(){
+  const box=$('sndRows'); if(!box) return;
+  Object.keys(SND_KEYS).forEach(k=>{
+    const row=document.createElement('div'); row.className='sndrow';
+    const lab=document.createElement('div'); lab.className='sl'; lab.textContent=SND_LABEL[k];
+    const st=document.createElement('div'); st.className='ss'; st.id='st_'+k; st.textContent='…';
+    const inp=document.createElement('input'); inp.type='file'; inp.accept='audio/*'; inp.id='file_'+k; inp.className='vh';
+    const up=document.createElement('label'); up.className='s'; up.htmlFor='file_'+k; up.textContent='Subir audio'; up.tabIndex=0;
+    up.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); inp.click(); } });
+    const pr=document.createElement('button'); pr.type='button'; pr.className='s'; pr.textContent='Probar'; pr.onclick=()=>{ const prev=$('inSound').value; $('inSound').value='1'; sfx(k); $('inSound').value=prev; };
+    const rm=document.createElement('button'); rm.type='button'; rm.className='s'; rm.textContent='Quitar'; rm.onclick=async()=>{ await IDB.set(k,null); if(custom[k]&&custom[k].startsWith('blob:')) URL.revokeObjectURL(custom[k]); delete custom[k]; setSndState(k,'Sonido de la rueda'); loadCustom(); };
+    inp.onchange=async()=>{ const f=inp.files[0]; if(!f) return; if(f.size>8*1024*1024){ setSndState(k,'Muy pesado (máx. 8 MB)'); return; } await IDB.set(k,f); custom[k]=URL.createObjectURL(f); setSndState(k,'Archivo propio: '+f.name); };
+    const btns=document.createElement('div'); btns.className='sb'; btns.append(up,pr,rm);
+    row.append(lab,st,inp,btns); box.append(row);
+  });
 }
 function fx(k){ S.fx={k,id:Date.now()+Math.random()}; }
 let lastFx=null;
@@ -516,6 +585,11 @@ if(!S){ S=freshState(ruedas[0].id); LS.set('rt.state',S); }
 $('inTime').value=S.total; $('inPlayer').value=S.player;
 lastDone=!!S.done; lastFx=S.fx?S.fx.id:'init';
 if(location.hash==='#control'){ $('inSound').value='0'; }
+$('inVol').value=LS.get('rt.vol',80); $('inVol').addEventListener('input',()=>{ LS.set('rt.vol',parseInt($('inVol').value,10)); if(MASTER) MASTER.gain.value=vol(); });
+buildSndPanel(); loadCustom();
+// los navegadores piden un clic antes de sonar: se destraba con el primer toque o tecla
+const unlock=()=>{ try{ ac(); }catch(e){} removeEventListener('pointerdown',unlock); removeEventListener('keydown',unlock); };
+addEventListener('pointerdown',unlock); addEventListener('keydown',unlock);
 $('selRueda').value=S.rid; loadEditor();
 route(); paint();
 document.fonts && document.fonts.ready.then(()=>layout());
