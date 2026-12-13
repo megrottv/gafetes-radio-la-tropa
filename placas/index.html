@@ -158,6 +158,15 @@ body.tpl-video .only-video,body.tpl-entrevista .only-ent,body.tpl-noticia .only-
         <div><label class="f" for="zoom" style="margin-top:4px">Zoom</label><input type="range" id="zoom" min="100" max="300" value="100"></div>
       </div>
       <div class="hint">Arrastrá la foto en la vista previa para acomodarla.</div>
+      <div id="fsBox" style="margin-top:14px;padding:12px;border:1px solid #333;border-radius:10px;background:#0d0d0d">
+        <div style="font:600 12px 'JetBrains Mono',monospace;letter-spacing:.14em;color:#aaa;text-transform:uppercase">Carpeta Placas</div>
+        <div id="fsState" class="hint" style="margin:6px 0 8px">Sin carpeta: las placas se descargan como siempre.</div>
+        <button type="button" class="b" id="fsPick" style="width:100%">Elegir carpeta en la compu</button>
+        <div id="gal" style="display:none;margin-top:10px">
+          <div class="hint" style="margin:0 0 6px">Fotos cargadas (clic para usar):</div>
+          <div id="galGrid" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;max-height:220px;overflow:auto"></div>
+        </div>
+      </div>
       <label class="f" for="credit">Crédito de la foto (opcional)</label>
       <input class="t" id="credit" type="text" placeholder="Foto: Radio La Tropa">
 
@@ -235,7 +244,7 @@ function chips(){ const box=$('tagChips'); box.textContent=''; TAGS[tpl].forEach
 function pickColor(c){ $('tagColor').querySelector(`[data-c="${c}"]`).click(); }
 
 /* ---------- foto ---------- */
-$('photo').addEventListener('change',()=>{ const f=$('photo').files[0]; if(!f) return; const img=new Image(); img.onload=()=>{ photo=img; px=0; py=0; $('zoom').value=100; $('photoLab').textContent=f.name.slice(0,28); draw(); }; img.src=URL.createObjectURL(f); });
+$('photo').addEventListener('change',()=>{ const f=$('photo').files[0]; if(!f) return; fsSaveUpload(f); const img=new Image(); img.onload=()=>{ photo=img; px=0; py=0; $('zoom').value=100; $('photoLab').textContent=f.name.slice(0,28); draw(); }; img.src=URL.createObjectURL(f); });
 $('photoLab').addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); $('photo').click(); } });
 $('photoClear').onclick=()=>{ photo=null; $('photo').value=''; $('photoLab').textContent='Subir foto'; draw(); };
 let drag=null;
@@ -407,11 +416,42 @@ function drawMarco(opts={}){
   if(lr) drawLines(lr,tx,end+24*u+lr.size*1.15,lr.size*1.35,SUB,HL);
 }
 
+/* ---------- carpeta Placas (File System Access) ---------- */
+let dirRoot=null;
+const IDB={ db:null, open(){ return new Promise((res,rej)=>{ if(this.db) return res(this.db); const r=indexedDB.open('placas-tropa',1); r.onupgradeneeded=()=>r.result.createObjectStore('kv'); r.onsuccess=()=>{this.db=r.result;res(this.db);}; r.onerror=()=>rej(r.error); }); },
+  async get(k){ const db=await this.open(); return new Promise(res=>{ const q=db.transaction('kv').objectStore('kv').get(k); q.onsuccess=()=>res(q.result); q.onerror=()=>res(null); }); },
+  async set(k,v){ const db=await this.open(); return new Promise(res=>{ const tx=db.transaction('kv','readwrite'); tx.objectStore('kv').put(v,k); tx.oncomplete=()=>res(); tx.onerror=()=>res(); }); } };
+const fsOK = 'showDirectoryPicker' in window;
+function fsMsg(s){ $('fsState').textContent=s; }
+async function placasDir(){ if(!dirRoot) return null; return dirRoot.name.toLowerCase()==='placas' ? dirRoot : await dirRoot.getDirectoryHandle('Placas',{create:true}); }
+async function sub(name){ const p=await placasDir(); return p ? await p.getDirectoryHandle(name,{create:true}) : null; }
+async function writeFile(dir,name,blob){ const fh=await dir.getFileHandle(name,{create:true}); const w=await fh.createWritable(); await w.write(blob); await w.close(); }
+function stamp(){ const d=new Date(),z=n=>String(n).padStart(2,'0'); return `${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`; }
+async function fsSaveUpload(f){ if(!dirRoot) return; try{ const d=await sub('Cargadas'); const n=stamp()+'-'+f.name.replace(/[^\w.\-]+/g,'_'); await writeFile(d,n,f); say('Foto guardada en Placas/Cargadas'); loadGallery(); }catch(e){ say('No se pudo guardar la foto en la carpeta.'); } }
+async function fsSaveDownload(name,blob){ if(!dirRoot) return false; try{ const d=await sub('Descargadas'); await writeFile(d,name,blob); say('Guardada en Placas/Descargadas: '+name); return true; }catch(e){ say('No se pudo guardar en la carpeta, descargo normal.'); return false; } }
+async function loadGallery(){ const grid=$('galGrid'); try{ const d=await sub('Cargadas'); const items=[]; for await (const [n,h] of d.entries()){ if(h.kind==='file' && /\.(jpe?g|png|webp|gif|bmp|avif)$/i.test(n)) items.push([n,h]); }
+  items.sort((a,b)=>b[0].localeCompare(a[0])); grid.textContent=''; $('gal').style.display=items.length?'block':'none';
+  for(const [n,h] of items.slice(0,40)){ const f=await h.getFile(); const url=URL.createObjectURL(f); const b=document.createElement('button'); b.type='button'; b.title=n; b.setAttribute('aria-label','Usar '+n);
+    b.style.cssText='aspect-ratio:1;border:2px solid #333;border-radius:6px;padding:0;cursor:pointer;background:#222 center/cover no-repeat;background-image:url("'+url+'")';
+    b.onclick=()=>{ const img=new Image(); img.onload=()=>{ photo=img; px=0; py=0; $('zoom').value=100; $('photoLab').textContent=n.slice(16,44)||n; draw(); }; img.src=url; };
+    grid.append(b); } }catch(e){ $('gal').style.display='none'; } }
+async function connect(h,ask){ let p=await h.queryPermission({mode:'readwrite'}); if(p!=='granted' && ask) p=await h.requestPermission({mode:'readwrite'});
+  if(p==='granted'){ dirRoot=h; const pn=(h.name.toLowerCase()==='placas')?h.name:h.name+'/Placas'; fsMsg('Guardando en: '+pn+'/Cargadas y '+pn+'/Descargadas'); $('fsPick').textContent='Cambiar carpeta'; await sub('Cargadas'); await sub('Descargadas'); loadGallery(); return true; }
+  return false; }
+if(!fsOK){ fsMsg('Tu navegador no permite guardar en carpetas. Usá Chrome o Edge en la compu (en el celu se descarga normal).'); $('fsPick').disabled=true; $('fsPick').style.opacity=.5; }
+else {
+  $('fsPick').onclick=async()=>{ try{
+      if(dirRoot===null){ const saved=await IDB.get('dir'); if(saved && $('fsPick').dataset.re==='1'){ if(await connect(saved,true)) return; } }
+      const h=await window.showDirectoryPicker({id:'placas-tropa',mode:'readwrite'}); await IDB.set('dir',h); await connect(h,true);
+    }catch(e){ if(e&&e.name==='AbortError') return; fsMsg(e&&e.name==='SecurityError' ? 'Acá adentro de Claude no se puede elegir carpeta. Abrí la página de GitHub (megrottv.github.io/gafetes-radio-la-tropa/placas) y hacelo desde ahí.' : 'No se pudo usar esa carpeta.'); } };
+  (async()=>{ try{ const saved=await IDB.get('dir'); if(saved){ if(!(await connect(saved,false))){ fsMsg('Carpeta "'+saved.name+'" recordada: tocá el botón para volver a darle permiso.'); $('fsPick').textContent='Reconectar carpeta'; $('fsPick').dataset.re='1'; } } }catch(e){} })();
+}
+
 /* ---------- descargas ---------- */
 let dl=null; const say=t=>{$('status').textContent=t;};
 async function getDl(){ if(dl!==null) return dl; try{ dl= window.claude ? await window.claude.use('downloads') : false; }catch(e){ dl=false; } return dl; }
 function slug(s){ return (s||'placa').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/\*/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40); }
-async function save(name,blob){ const d=await getDl();
+async function save(name,blob){ if(await fsSaveDownload(name,blob)) return; const d=await getDl();
   if(d){ try{ await d.save({filename:name,data:blob}); say('Listo: '+name); }catch(e){ say(e&&e.code==='declined'?'Descarga cancelada.':'No se pudo descargar.'); } return; }
   const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download=name; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(url);a.remove();},2000); say('Listo: '+name); }
 function fname(ext,extra=''){ const base= tpl==='entrevista' ? $('who').value : $('title').value; return `radio-la-tropa-${tpl}-${slug(base)}-${W}x${H}${extra}.${ext}`; }
