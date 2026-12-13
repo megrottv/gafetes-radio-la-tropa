@@ -12,6 +12,7 @@ Página para generar credenciales de **PRENSA**, **INVITADO** y más, con la est
 5. Descargá:
    - **ZIP para la gráfica (CMYK)**: un PDF y un TIFF por credencial, convertidos a CMYK, a tamaño exacto (en el PDF, página 1 frente y página 2 dorso).
    - **PDF CMYK** o **PNG** (RGB, para pantalla) de cada credencial por separado.
+   - **Gafete en blanco (fibrón)**: el modelo básico con los espacios de nombre y rol, en PDF CMYK, para imprimir y completar a mano.
    - **PDF para imprimir**: hojas A4 con 9 gafetes y marcas de corte, para imprimir en casa al 100 %.
 
 Todo funciona en el navegador: no se envía ningún dato a ningún servidor.

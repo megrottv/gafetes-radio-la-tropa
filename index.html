@@ -148,9 +148,10 @@ button.b:hover{filter:brightness(1.12)}
       <div class="btns">
         <button type="button" class="b primary" id="btnPrint">Descargar PDF para imprimir</button>
         <button type="button" class="b" id="btnAll">ZIP para la gráfica (CMYK)</button>
+        <button type="button" class="b" id="btnBlank" style="border-color:#F2EEE6;background:#F2EEE6;color:#0A0A0A">Gafete en blanco (fibrón)</button>
       </div>
       <div class="status" id="status" role="status" aria-live="polite"></div>
-      <div class="hint"><b>ZIP para la gráfica (CMYK):</b> un PDF y un TIFF por credencial, ya convertidos a CMYK, a tamaño exacto (54 × 86 mm; en el PDF, página 1 frente y página 2 dorso). <b>PDF para imprimir:</b> hojas A4 con 9 gafetes y marcas de corte, para imprimir en casa al 100 %. Si la gráfica pide sangrado, activalo: el fondo se extiende 2 mm por lado (58 × 90 mm).</div>
+      <div class="hint"><b>Gafete en blanco:</b> baja el modelo básico con los espacios de nombre y rol ya marcados, en PDF CMYK (frente y dorso), para imprimir las veces que quieras y completar con fibrón. Usa el texto y color de franja elegidos.<br><b>ZIP para la gráfica (CMYK):</b> un PDF y un TIFF por credencial, ya convertidos a CMYK, a tamaño exacto (54 × 86 mm; en el PDF, página 1 frente y página 2 dorso). <b>PDF para imprimir:</b> hojas A4 con 9 gafetes y marcas de corte, para imprimir en casa al 100 %. Si la gráfica pide sangrado, activalo: el fondo se extiende 2 mm por lado (58 × 90 mm).</div>
     </form>
     <section class="out" aria-label="Vista previa">
       <div class="grid" id="grid"></div>
@@ -453,6 +454,12 @@ $('preset').addEventListener('change',e=>{
 $('btnPrint').addEventListener('click',doPrint);
 $('bleed').addEventListener('change',e=>{ BL = e.target.checked ? 2*MM : 0; render(); });
 $('btnAll').addEventListener('click',downloadAll);
+$('btnBlank').addEventListener('click',async()=>{
+  say('Preparando el gafete en blanco…');
+  const cv=document.createElement('canvas'); drawFront(cv,'','');
+  const w=slug($('word').value||'gafete');
+  save(`gafete-${w}-en-blanco-fibron${BL?'-con-sangrado':''}-cmyk.pdf`, await cmykPdfFor(cv));
+});
 
 (async()=>{
   try{ await Promise.all(['400 40px Anton','italic 400 14px "Instrument Serif"','600 9px "JetBrains Mono"','700 8px "JetBrains Mono"','400 8px Inter'].map(f=>document.fonts.load(f))); }catch(e){}
