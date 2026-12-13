@@ -128,14 +128,14 @@ body.tpl-video .only-video,body.tpl-entrevista .only-ent,body.tpl-noticia .only-
       </div>
       <label class="f" id="lSty">Estilo</label>
       <div class="seg" role="group" aria-labelledby="lSty" id="sty">
-        <button type="button" data-v="claro" aria-pressed="true">Marco claro</button>
-        <button type="button" data-v="oscuro" aria-pressed="false">Marco oscuro</button>
+        <button type="button" data-v="claro" aria-pressed="true">Hueso</button>
+        <button type="button" data-v="oscuro" aria-pressed="false">Noche</button>
         <button type="button" data-v="full" aria-pressed="false">Foto completa</button>
       </div>
       <label class="f" id="lFont">Letra del título</label>
       <div class="seg f4" role="group" aria-labelledby="lFont" id="tfont">
-        <button type="button" data-v="inter" aria-pressed="true">Noticiero (Inter)</button>
-        <button type="button" data-v="anton" aria-pressed="false">Impacto (Anton)</button>
+        <button type="button" data-v="anton" aria-pressed="true">Impacto (Anton)</button>
+        <button type="button" data-v="inter" aria-pressed="false">Clásica (Inter)</button>
       </div>
       <label class="f" id="lFmt">Formato</label>
       <div class="seg f4" role="group" aria-labelledby="lFmt" id="fmt">
@@ -166,8 +166,8 @@ body.tpl-video .only-video,body.tpl-entrevista .only-ent,body.tpl-noticia .only-
 
       <div class="only-not only-video">
         <label class="f" for="title">Título</label>
-        <textarea class="t" id="title" rows="3">*La radio del Centro de Veteranos abre sus puertas:* escuelas y vecinos ya pueden hacer su propio programa</textarea>
-        <div class="hint">Poné entre *asteriscos* la parte que querés resaltar en color.</div>
+        <textarea class="t" id="title" rows="3">La radio del Centro de Veteranos *abre sus puertas* a escuelas y vecinos</textarea>
+        <div class="hint">Poné entre *asteriscos* la parte que querés resaltar en naranja.</div>
         <label class="f" for="lead">Bajada (opcional)</label>
         <textarea class="t" id="lead" rows="2"></textarea>
       </div>
@@ -212,7 +212,7 @@ body.tpl-video .only-video,body.tpl-entrevista .only-ent,body.tpl-noticia .only-
 const $=id=>document.getElementById(id);
 const C={bk:'#0A0A0A',cr:'#F2EEE6',cel:'#009CFC',sol:'#F09C00',ol:'#306030'};
 const cv=$('cv'), ctx=cv.getContext('2d'), logo=$('logo');
-let sty='claro', tfont='inter', tpl='noticia', W=1080, H=1350, tagColor='#009CFC', photo=null, px=0, py=0;
+let sty='claro', tfont='anton', tpl='noticia', W=1080, H=1350, tagColor='#009CFC', photo=null, px=0, py=0;
 const TAGS={noticia:['NOTICIAS','ÚLTIMO MOMENTO','LOCALES','DEPORTES','CULTURA','MALVINAS','MARCOS PAZ'],video:['VIDEO','EN VIVO','MIRÁ','ENTREVISTA','RESUMEN'],entrevista:['ENTREVISTA','MANO A MANO','DE VISITA','EN LA RADIO']};
 const today=new Date(); $('date').value=String(today.getDate()).padStart(2,'0')+'/'+String(today.getMonth()+1).padStart(2,'0')+'/'+today.getFullYear();
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d;}catch(e){return d;}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}};
@@ -336,66 +336,66 @@ function photoInto(x,y,w,h){
 }
 function tri(x1,y1,x2,y2,x3,y3,c){ ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.lineTo(x3,y3); ctx.closePath(); ctx.fillStyle=c; ctx.fill(); }
 function drawMarco(opts={}){
-  const ov=!!opts.overlay, dark= sty==='oscuro', land=W>H, u= land? H/1080 : W/1080, m=54*u;
-  const BG= dark ? '#0B1220' : '#F2EEE6', INK= dark ? '#FFFFFF' : '#0A0A0A', SUB= dark ? '#C9D2DE' : '#3A3A3A', ACC=C.cel;
+  const ov=!!opts.overlay, dark= sty==='oscuro', land=W>H, u= land? H/1080 : W/1080, m=50*u;
+  const BG= dark ? '#0A0A0A' : '#F2EEE6', INK= dark ? '#FFFFFF' : '#0A0A0A', SUB= dark ? '#BDBDBD' : '#3A3A3A', HL=C.sol, A=tfont==='anton';
   ctx.setTransform(1,0,0,1,0,0); ctx.clearRect(0,0,W,H);
-  // zona de foto
+  const band=74*u, LR=land?0:82*u; // radio del logo-sello
   let fx,fy,fw,fh,tx,ty,tw,tb;
-  if(land){ fx=m; fy=m; fw=W*0.56; fh=H-2*m; tx=fx+fw+70*u; ty=m+40*u; tw=W-tx-m; tb=H-m-60*u; }
-  else { fx=m; fy=m; fw=W-2*m; fh= H*(H>1500?0.58:(H===W?0.50:0.56)); tx=m+10*u; ty=fy+fh+70*u; tw=W-2*m-20*u; tb=H-m-40*u; }
-  // fondo (en overlay, la ventana de la foto queda transparente)
+  if(land){ fx=0; fy=0; fw=W*0.55; fh=H-band; tx=fw+64*u; ty=m+30*u; tw=W-tx-m; tb=H-band-40*u; }
+  else { fx=0; fy=0; fw=W; fh=H*(H>1500?0.56:(H===W?0.50:0.55)); tx=m+6*u; ty=fy+fh+LR+40*u; tw=W-2*m-12*u; tb=H-band-36*u; }
   ctx.fillStyle=BG; ctx.fillRect(0,0,W,H);
   if(ov) ctx.clearRect(fx,fy,fw,fh); else photoInto(fx,fy,fw,fh);
-  // borde superior y derecho de la foto
-  const bw=7*u; ctx.fillStyle=ACC; ctx.fillRect(fx,fy-bw,fw+bw,bw); ctx.fillRect(fx+fw,fy-bw,bw,fh+bw);
-  // esquinas
-  const k=72*u; tri(fx,fy-bw,fx+k,fy-bw,fx,fy+k-bw,ACC);
-  tri(fx,fy+fh,fx+k,fy+fh,fx,fy+fh+k,ACC);
-  tri(W,H,W-k*1.1,H,W,H-k*1.1,ACC);
-  // logo, etiqueta y crédito sobre la foto
-  if($('showLogo').checked){ ctx.save(); ctx.shadowColor='rgba(0,0,0,.45)'; ctx.shadowBlur=18*u; ctx.drawImage(logo,fx+40*u,fy+70*u,110*u,110*u); ctx.restore(); }
-  const tag=($('tag').value||'').toUpperCase(); if(tag){ ctx.font=`700 ${Math.round(24*u)}px "JetBrains Mono"`; const pw=spacedW(tag,2.5*u)+40*u; pill(tag,fx+fw-pw-28*u,fy+36*u,u*0.92,tagColor); }
-  const cr=$('credit').value.trim(); if(cr){ ctx.save(); ctx.font=`600 ${Math.round(22*u)}px Inter`; ctx.textAlign='right'; ctx.shadowColor='rgba(0,0,0,.7)'; ctx.shadowBlur=8*u; ctx.fillStyle='#fff'; ctx.fillText(cr,fx+fw-28*u,fy+fh-24*u); ctx.restore(); }
+  // corte en diagonal + franja naranja (borde inferior / derecho de la foto)
+  ctx.fillStyle=BG; ctx.beginPath();
+  if(land){ ctx.moveTo(fw,0); ctx.lineTo(fw-70*u,fh); ctx.lineTo(fw+1,fh); ctx.closePath(); }
+  else { ctx.moveTo(0,fh); ctx.lineTo(W,fh-60*u); ctx.lineTo(W,fh+1); ctx.lineTo(0,fh+1); ctx.closePath(); }
+  ctx.fill();
+  ctx.strokeStyle=HL; ctx.lineWidth=10*u; ctx.beginPath();
+  if(land){ ctx.moveTo(fw,0); ctx.lineTo(fw-70*u,fh); } else { ctx.moveTo(0,fh); ctx.lineTo(W,fh-60*u); }
+  ctx.stroke();
+  // etiqueta arriba a la izquierda (franja negra estilo cartel)
+  const tag=($('tag').value||'').toUpperCase();
+  if(tag){ ctx.font=`700 ${Math.round(26*u)}px "JetBrains Mono"`; const sp=3*u, w=spacedW(tag,sp)+56*u, h=58*u, y=m;
+    ctx.fillStyle=tagColor; ctx.fillRect(0,y,w+16*u,h); ctx.fillStyle=(tagColor==='#E5484D')?'#fff':C.bk; spaced(tag,28*u,y+h/2+9*u,sp); }
+  const cr=$('credit').value.trim(); if(cr){ ctx.save(); ctx.font=`600 ${Math.round(20*u)}px "JetBrains Mono"`; ctx.shadowColor='rgba(0,0,0,.8)'; ctx.shadowBlur=8*u; ctx.fillStyle='#fff'; ctx.fillText(cr.toUpperCase(),m,land?fh-30*u:fh-30*u); ctx.restore(); }
   if(tpl==='video'){
-    if($('play').checked){ const r=Math.min(fw,fh)*0.12, cx=fx+fw/2, cy=fy+fh/2; ctx.beginPath(); ctx.arc(cx,cy,r,0,Math.PI*2); ctx.fillStyle='rgba(242,238,230,.92)'; ctx.fill();
+    if($('play').checked){ const r=Math.min(fw,fh)*0.12, cx=fx+fw/2, cy=fy+fh/2; ctx.beginPath(); ctx.arc(cx,cy,r,0,Math.PI*2); ctx.fillStyle=HL; ctx.fill();
       ctx.beginPath(); ctx.moveTo(cx-r*0.32,cy-r*0.48); ctx.lineTo(cx+r*0.52,cy); ctx.lineTo(cx-r*0.32,cy+r*0.48); ctx.closePath(); ctx.fillStyle=C.bk; ctx.fill(); }
-    const d=$('dur').value.trim(); if(d){ ctx.font=`700 ${Math.round(24*u)}px "JetBrains Mono"`; const w=ctx.measureText(d).width+32*u; ctx.fillStyle='rgba(10,10,10,.8)'; rr(fx+28*u,fy+fh-74*u,w,46*u,8*u); ctx.fill(); ctx.fillStyle='#fff'; ctx.fillText(d,fx+44*u,fy+fh-43*u); }
+    const d=$('dur').value.trim(); if(d){ ctx.font=`700 ${Math.round(24*u)}px "JetBrains Mono"`; const w=ctx.measureText(d).width+32*u; ctx.fillStyle=C.bk; ctx.fillRect((land?fw-140*u:W-m)-w,m+4*u,w,50*u); ctx.fillStyle='#fff'; ctx.fillText('▶ '.slice(0,0)+d,(land?fw-140*u:W-m)-w+16*u,m+38*u); }
   }
-  // pie: línea de dos tonos + datos
-  const lineY=tb-56*u, lw=Math.min(tw,700*u);
-  ctx.fillStyle=ACC; ctx.fillRect(tx,lineY,lw*0.62,4*u); ctx.fillStyle= dark? 'rgba(255,255,255,.25)':'rgba(10,10,10,.18)'; ctx.fillRect(tx+lw*0.62,lineY+1*u,lw*0.38,2*u);
-  ctx.font=`600 ${Math.round(21*u)}px "JetBrains Mono"`; ctx.fillStyle=SUB; spaced(($('foot').value||'')+'  ·  '+($('date').value||''),tx,tb-10*u,1.2*u);
-  const avail=lineY-40*u-ty;
+  // logo-sello montado sobre el corte
+  if($('showLogo').checked){ const r= land? 70*u : LR, cx= land? fw-150*u : W-m-r, cy= land? fh-100*u : fh-60*u-r*0.15;
+    ctx.save(); ctx.beginPath(); ctx.arc(cx,cy,r+8*u,0,Math.PI*2); ctx.fillStyle=BG; ctx.fill(); ctx.beginPath(); ctx.arc(cx,cy,r+8*u,0,Math.PI*2); ctx.lineWidth=4*u; ctx.strokeStyle=HL; ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx,cy,r,0,Math.PI*2); ctx.clip(); ctx.drawImage(logo,cx-r,cy-r,2*r,2*r); ctx.restore(); }
+  // franja inferior
+  ctx.fillStyle=C.cel; ctx.fillRect(0,H-band,W,band);
+  ctx.font=`700 ${Math.round(22*u)}px "JetBrains Mono"`; ctx.fillStyle=C.bk; spaced(($('foot').value||'').toUpperCase(),m,H-band/2+8*u,1.5*u);
+  ctx.textAlign='right'; ctx.fillText(($('date').value||''),W-m,H-band/2+8*u); ctx.textAlign='left';
+  const avail=tb-ty;
   if(tpl==='entrevista'){
-    // caja de comillas sobre el borde inferior de la foto
-    const qb=96*u; ctx.fillStyle=ACC; ctx.fillRect(fx,fy+fh-qb,qb,qb); tri(fx,fy+fh,fx+qb*0.55,fy+fh,fx,fy+fh+qb*0.55,ACC);
-    ctx.font=`400 ${Math.round(120*u)}px Anton`; ctx.fillStyle='#fff'; ctx.fillText('“',fx+qb*0.22,fy+fh-qb*0.02+40*u);
-    const q='“'+($('quote').value.trim()||'Escribí la frase')+'”';
+    const q=($('quote').value.trim()||'Escribí la frase');
     const who=($('who').value||'').trim(), role=($('role').value||'').trim(), prog=$('prog').value.trim();
-    const attrH = 34*u + (prog? 34*u:0) + 30*u;
-    const qr=fitText(q,titleFamily(),tw,land?6:5,Math.round((tfont==='anton'?96:80)*u),Math.round(40*u),tfont==='anton');
-    const qlh=qr.size*(tfont==='anton'?1.02:1.14);
-    // si no entra, achicar
-    let r=qr; while(r.lines.length*r.size*(tfont==='anton'?1.02:1.14)>avail-attrH && r.size>40*u){ r=fitText(q,titleFamily(),tw,r.lines.length,Math.round(r.size-4*u),Math.round(r.size-4*u),tfont==='anton'); }
-    const lh=r.size*(tfont==='anton'?1.02:1.14);
-    const y0=ty+r.size*0.85; drawLines(r,tx,y0,lh,INK,ACC);
-    let ay=y0+(r.lines.length-1)*lh+24*u+30*u;
-    ctx.fillStyle=ACC; ctx.fillRect(tx,ay-30*u,lw*0.45,3*u);
-    ctx.font=`700 ${Math.round(28*u)}px Inter`; ctx.fillStyle=INK; const nm=(who.toUpperCase()+(role?' - ':'')); ctx.fillText(nm,tx,ay+12*u);
-    ctx.font=`500 ${Math.round(28*u)}px Inter`; ctx.fillStyle=INK; ctx.fillText(role,tx+ctx.measureText(nm).width*(1),ay+12*u);
-    if(prog){ ctx.font=`500 ${Math.round(26*u)}px Inter`; ctx.fillStyle=SUB; ctx.fillText('en '+prog,tx,ay+48*u); }
+    const nameS=Math.round(50*u), attrH= 40*u + nameS + 34*u + (prog? 40*u:0);
+    const fam='italic 400 {s}px "Instrument Serif"', lhk=1.05;
+    let r=fitText('“'+q+'”',fam,tw,land?6:5,Math.round(96*u),Math.round(48*u),false);
+    while(r.lines.length*r.size*lhk>avail-attrH && r.size>44*u){ r=fitText('“'+q+'”',fam,tw,r.lines.length+1,Math.round(r.size-4*u),Math.round(r.size-4*u),false); }
+    const lh=r.size*lhk, bh=r.lines.length*lh+attrH, y0=ty+Math.max(0,(avail-bh)*0.45)+r.size*0.8; drawLines(r,tx,y0,lh,INK,HL);
+    let ny=y0+(r.lines.length-1)*lh+40*u+nameS*0.9;
+    ctx.fillStyle=HL; ctx.fillRect(tx,ny-nameS*0.85,8*u,nameS*0.95+44*u);
+    ctx.font=`400 ${nameS}px Anton`; ctx.fillStyle=C.cel; ctx.fillText(who.toUpperCase(),tx+24*u,ny);
+    ctx.font=`600 ${Math.round(22*u)}px "JetBrains Mono"`; ctx.fillStyle=SUB; spaced(role.toUpperCase(),tx+24*u,ny+38*u,2*u);
+    if(prog){ ctx.font=`italic 400 ${Math.round(32*u)}px "Instrument Serif"`; ctx.fillStyle=HL; ctx.fillText('en '+prog,tx,ny+84*u); }
     return;
   }
-  // noticia / video: título + bajada
   const lead=$('lead').value.trim();
-  const big=Math.round((tfont==='anton'?(land?92:96):(land?72:76))*u);
-  let tr=fitText($('title').value.trim()||'Escribí el título',titleFamily(),tw,land?6:5,big,Math.round(40*u),tfont==='anton');
-  let lr= lead? fitText(lead,'500 {s}px Inter',tw,3,Math.round(36*u),Math.round(26*u),false) : null;
-  const lhT=s=>s*(tfont==='anton'?1.02:1.14);
-  let tot=()=> tr.lines.length*lhT(tr.size) + (lr? 22*u+lr.lines.length*lr.size*1.35 : 0);
-  while(tot()>avail && tr.size>40*u){ tr=fitText($('title').value.trim(),titleFamily(),tw,tr.lines.length+1,Math.round(tr.size-4*u),Math.round(tr.size-4*u),tfont==='anton'); }
-  const y0=ty+tr.size*0.85; const end=drawLines(tr,tx,y0,lhT(tr.size),INK,ACC);
-  if(lr) drawLines(lr,tx,end+22*u+lr.size*1.15,lr.size*1.35,SUB,ACC);
+  const big=Math.round((A?(land?96:100):(land?72:76))*u), lhT=s=>s*(A?1.0:1.14);
+  const T=$('title').value.trim()||'Escribí el título';
+  let tr=fitText(T,titleFamily(),tw,land?6:5,big,Math.round(40*u),A);
+  let lr= lead? fitText(lead,'500 {s}px Inter',tw,3,Math.round(34*u),Math.round(26*u),false) : null;
+  const tot=()=> tr.lines.length*lhT(tr.size) + (lr? 22*u+lr.lines.length*lr.size*1.35 : 0);
+  while(tot()>avail && tr.size>40*u){ tr=fitText(T,titleFamily(),tw,tr.lines.length+1,Math.round(tr.size-4*u),Math.round(tr.size-4*u),A); }
+  const y0=ty+Math.max(0,(avail-tot())*0.45)+tr.size*0.85; const end=drawLines(tr,tx,y0,lhT(tr.size),INK,HL);
+  if(lr) drawLines(lr,tx,end+24*u+lr.size*1.15,lr.size*1.35,SUB,HL);
 }
 
 /* ---------- descargas ---------- */
