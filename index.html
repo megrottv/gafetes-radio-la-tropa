@@ -147,10 +147,10 @@ button.b:hover{filter:brightness(1.12)}
 
       <div class="btns">
         <button type="button" class="b primary" id="btnPrint">Descargar PDF para imprimir</button>
-        <button type="button" class="b" id="btnAll">ZIP para la gráfica</button>
+        <button type="button" class="b" id="btnAll">ZIP para la gráfica (CMYK)</button>
       </div>
       <div class="status" id="status" role="status" aria-live="polite"></div>
-      <div class="hint"><b>ZIP para la gráfica:</b> un PDF por credencial a tamaño exacto (54 × 86 mm; página 1 frente, página 2 dorso) y su PNG en alta. <b>PDF para imprimir:</b> hojas A4 con 9 gafetes y marcas de corte, para imprimir en casa al 100 %. Si la gráfica pide sangrado, activalo: el fondo se extiende 2 mm por lado (58 × 90 mm).</div>
+      <div class="hint"><b>ZIP para la gráfica (CMYK):</b> un PDF y un TIFF por credencial, ya convertidos a CMYK, a tamaño exacto (54 × 86 mm; en el PDF, página 1 frente y página 2 dorso). <b>PDF para imprimir:</b> hojas A4 con 9 gafetes y marcas de corte, para imprimir en casa al 100 %. Si la gráfica pide sangrado, activalo: el fondo se extiende 2 mm por lado (58 × 90 mm).</div>
     </form>
     <section class="out" aria-label="Vista previa">
       <div class="grid" id="grid"></div>
@@ -290,15 +290,15 @@ function render(){
     const meta=document.createElement('div'); meta.className='meta'; meta.textContent=p.name? (p.role? p.role : 'Sin cargo') : 'En blanco (fibrón)';
     const base=`gafete-${word}-${String(i+1).padStart(2,'0')}-${slug(p.name)}`;
     const row=document.createElement('div'); row.style.cssText='display:flex;gap:8px';
-    const b1=document.createElement('button'); b1.type='button'; b1.textContent='PNG'; b1.style.flex='1'; b1.onclick=()=>download(cv,base+'.png');
-    const b2=document.createElement('button'); b2.type='button'; b2.textContent='PDF'; b2.style.flex='1'; b2.onclick=async()=>{ say('Preparando '+base+'.pdf…'); save(base+'.pdf', singlePdf(cv)); };
-    row.append(b1,b2);
+    const b2=document.createElement('button'); b2.type='button'; b2.textContent='PDF CMYK'; b2.style.flex='1.4'; b2.onclick=async()=>{ say('Convirtiendo a CMYK…'); save(base+'-cmyk.pdf', await cmykPdfFor(cv)); };
+    const b1=document.createElement('button'); b1.type='button'; b1.textContent='PNG'; b1.title='PNG en RGB, para pantalla'; b1.style.flex='1'; b1.onclick=()=>download(cv,base+'.png');
+    row.append(b2,b1);
     card.append(cv,meta,row); grid.append(card); cards.push({cv,base,fname:base+'.png'});
   });
   const card=document.createElement('div'); card.className='card';
   const cv=document.createElement('canvas'); cv.setAttribute('role','img'); cv.setAttribute('aria-label','Dorso del gafete'); drawBack(cv);
   const meta=document.createElement('div'); meta.className='meta'; meta.textContent='Dorso (igual para todos)';
-  const bt=document.createElement('button'); bt.type='button'; bt.textContent='PNG'; bt.onclick=()=>download(cv,'gafete-dorso.png');
+  const bt=document.createElement('button'); bt.type='button'; bt.textContent='TIFF CMYK'; bt.onclick=()=>{ say('Convirtiendo a CMYK…'); save('gafete-dorso-cmyk.tif', cmykTiff(backC())); };
   card.append(cv,meta,bt); grid.append(card); cards.back={cv};
 }
 
@@ -312,18 +312,104 @@ function singlePdf(cv, withBackOverride){
   pdf.setProperties({title:'Gafete Radio La Tropa', creator:'Radio La Tropa'});
   return pdf.output('blob');
 }
-async function downloadAll(){
-  if(!window.JSZip || !window.jspdf){ say('No se pudieron cargar las herramientas de descarga.'); return; }
-  say('Armando el ZIP para la gráfica…');
-  const zip=new JSZip(); const tag=BL? '-con-sangrado' : '';
-  for(const c of cards){
-    zip.file(`PDF/${c.base}${tag}.pdf`, singlePdf(c.cv));
-    zip.file(`PNG/${c.base}${tag}.png`, await blobOf(c.cv));
+/* ---------- CMYK ---------- */
+// Brand colors with fixed print values (C,M,Y,K in %)
+const SPOT=[
+  [[0x0A,0x0A,0x0A],[30,20,20,100]],  // Negro Tropa (negro enriquecido suave)
+  [[0xF2,0xEE,0xE6],[3,4,8,0]],       // Blanco hueso
+  [[0x00,0x9C,0xFC],[90,30,0,0]],     // Celeste Malvinas
+  [[0xF0,0x9C,0x00],[0,45,100,0]],    // Sol de Mayo
+  [[0x30,0x60,0x30],[75,30,90,25]],   // Verde oliva
+  [[0x00,0x67,0xA8],[100,55,5,5]],    // Celeste oscuro (cargo)
+  [[0xFF,0xFF,0xFF],[0,0,0,0]],
+];
+function toCMYK(cv){
+  const ctx=cv.getContext('2d'); const {width:w,height:h}=cv;
+  const src=ctx.getImageData(0,0,w,h).data; const out=new Uint8Array(w*h*4);
+  const spot=SPOT.map(([c,v])=>[c,v.map(x=>Math.round(x*2.55))]);
+  const rb=spot[0][1];
+  for(let i=0,j=0;i<src.length;i+=4,j+=4){
+    const r=src[i],g=src[i+1],b=src[i+2];
+    let hit=null;
+    for(const [c,v] of spot){ const dr=r-c[0],dg=g-c[1],db=b-c[2]; if(dr*dr+dg*dg+db*db<=60){hit=v;break;} }
+    if(hit){ out[j]=hit[0]; out[j+1]=hit[1]; out[j+2]=hit[2]; out[j+3]=hit[3]; continue; }
+    const R=r/255,G=g/255,B=b/255, K=1-Math.max(R,G,B);
+    let C=0,M=0,Y=0; if(K<1){ C=(1-R-K)/(1-K); M=(1-G-K)/(1-K); Y=(1-B-K)/(1-K); }
+    // deep darks blend into the brand's rich black so large dark areas print solid
+    const tt=Math.min(1,Math.max(0,(K-0.75)/0.21));
+    C=Math.max(C,tt*rb[0]/255); M=Math.max(M,tt*rb[1]/255); Y=Math.max(Y,tt*rb[2]/255);
+    out[j]=Math.round(C*255); out[j+1]=Math.round(M*255); out[j+2]=Math.round(Y*255); out[j+3]=Math.round(K*255);
   }
-  zip.file(`PNG/gafete-dorso${tag}.png`, await blobOf(cards.back.cv));
-  zip.file('LEEME.txt', `Gafetes Radio La Tropa\r\nTamaño final (corte): 54 x 86 mm, tarjeta PVC vertical.\r\n${BL? 'Con sangrado de 2 mm por lado: archivo de 58 x 90 mm.' : 'Sin sangrado: archivo a tamaño de corte.'}\r\nPDF: una credencial por archivo; pagina 1 frente${$('withBack').checked? ', pagina 2 dorso' : ''}.\r\nPNG: ${cards.back.cv.width} x ${cards.back.cv.height} px, colores RGB.\r\n`);
-  const blob=await zip.generateAsync({type:'blob'});
-  save(`gafetes-radio-la-tropa-grafica${tag}.zip`, blob);
+  return {w,h,data:out};
+}
+async function deflate(u8){
+  const cs=new CompressionStream('deflate');
+  const buf=await new Response(new Blob([u8]).stream().pipeThrough(cs)).arrayBuffer();
+  return new Uint8Array(buf);
+}
+// Minimal PDF: one full-page DeviceCMYK image per page
+async function cmykPdf(imgs, wmm, hmm){
+  const enc=new TextEncoder(); const parts=[]; const offs=[]; let pos=0;
+  const push=x=>{ const u=typeof x==='string'? enc.encode(x) : x; parts.push(u); pos+=u.length; };
+  const W=(wmm/25.4*72).toFixed(3), H=(hmm/25.4*72).toFixed(3);
+  const n=imgs.length; const objs=2+n*3; // 1 catalog, 2 pages, then per page: page, image, content
+  push('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n'.replace(/[\u0080-ÿ]/g,'')); push(new Uint8Array([37,226,227,207,211,10]));
+  const obj=(id,body)=>{ offs[id]=pos; push(`${id} 0 obj\n`); body(); push('\nendobj\n'); };
+  obj(1,()=>push('<< /Type /Catalog /Pages 2 0 R >>'));
+  const kids=imgs.map((_,i)=>`${3+i*3} 0 R`).join(' ');
+  obj(2,()=>push(`<< /Type /Pages /Kids [${kids}] /Count ${n} >>`));
+  for(let i=0;i<n;i++){
+    const p=3+i*3, im=p+1, ct=p+2; const z=await deflate(imgs[i].data);
+    const content=`q ${W} 0 0 ${H} 0 0 cm /Im0 Do Q`;
+    obj(p,()=>push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /TrimBox [${(BL/MM/25.4*72).toFixed(3)} ${(BL/MM/25.4*72).toFixed(3)} ${(W-BL/MM/25.4*72).toFixed(3)} ${(H-BL/MM/25.4*72).toFixed(3)}] /Resources << /XObject << /Im0 ${im} 0 R >> >> /Contents ${ct} 0 R >>`));
+    obj(im,()=>{ push(`<< /Type /XObject /Subtype /Image /Width ${imgs[i].w} /Height ${imgs[i].h} /ColorSpace /DeviceCMYK /BitsPerComponent 8 /Filter /FlateDecode /Length ${z.length} >>\nstream\n`); push(z); push('\nendstream'); });
+    obj(ct,()=>{ push(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`); });
+  }
+  const xref=pos; push(`xref\n0 ${objs+1}\n0000000000 65535 f \n`);
+  for(let k=1;k<=objs;k++) push(String(offs[k]).padStart(10,'0')+' 00000 n \n');
+  push(`trailer\n<< /Size ${objs+1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  return new Blob(parts,{type:'application/pdf'});
+}
+// Uncompressed CMYK TIFF (Photometric = Separated)
+function cmykTiff(img){
+  const {w,h,data}=img; const n=11, ifd=8, ifdLen=2+n*12+4;
+  const bpsOff=ifd+ifdLen, resOff=bpsOff+8, dataOff=resOff+16;
+  const buf=new ArrayBuffer(dataOff+data.length); const v=new DataView(buf); const u=new Uint8Array(buf);
+  v.setUint16(0,0x4949,true); v.setUint16(2,42,true); v.setUint32(4,ifd,true);
+  v.setUint16(ifd,n,true); let p=ifd+2;
+  const tag=(id,type,count,val)=>{ v.setUint16(p,id,true); v.setUint16(p+2,type,true); v.setUint32(p+4,count,true); if(type===3&&count===1) v.setUint16(p+8,val,true); else v.setUint32(p+8,val,true); p+=12; };
+  const dpi=Math.round(w/((54+2*BL/MM)/25.4));
+  tag(256,4,1,w); tag(257,4,1,h); tag(258,3,4,bpsOff); tag(259,3,1,1); tag(262,3,1,5);
+  tag(273,4,1,dataOff); tag(277,3,1,4); tag(278,4,1,h); tag(279,4,1,data.length);
+  tag(282,5,1,resOff); tag(283,5,1,resOff+8);
+  v.setUint32(p,0,true);
+  for(let k=0;k<4;k++) v.setUint16(bpsOff+k*2,8,true);
+  v.setUint32(resOff,dpi,true); v.setUint32(resOff+4,1,true); v.setUint32(resOff+8,dpi,true); v.setUint32(resOff+12,1,true);
+  u.set(data,dataOff);
+  return new Blob([buf],{type:'image/tiff'});
+}
+let backCMYK=null, backKey='';
+function backC(){ const key=BL+'|'+cards.back.cv.width; if(!backCMYK||backKey!==key){ backCMYK=toCMYK(cards.back.cv); backKey=key; } return backCMYK; }
+async function cmykPdfFor(cv){
+  const bmm=BL/MM; const pages=[toCMYK(cv)]; if($('withBack').checked) pages.push(backC());
+  return cmykPdf(pages, 54+2*bmm, 86+2*bmm);
+}
+async function downloadAll(){
+  if(!window.JSZip){ say('No se pudo cargar el compresor ZIP.'); return; }
+  const tag=BL? '-con-sangrado' : '';
+  const zip=new JSZip(); let k=0;
+  for(const c of cards){
+    k++; say(`Convirtiendo a CMYK (${k} de ${cards.length})…`); await new Promise(r=>setTimeout(r,0));
+    const img=toCMYK(c.cv);
+    const bmm=BL/MM; const pages=[img]; if($('withBack').checked) pages.push(backC());
+    zip.file(`PDF CMYK/${c.base}${tag}-cmyk.pdf`, await cmykPdf(pages,54+2*bmm,86+2*bmm));
+    zip.file(`TIFF CMYK/${c.base}${tag}-cmyk.tif`, cmykTiff(img));
+  }
+  zip.file(`TIFF CMYK/gafete-dorso${tag}-cmyk.tif`, cmykTiff(backC()));
+  zip.file('LEEME.txt', `Gafetes Radio La Tropa\r\nTamano final (corte): 54 x 86 mm, tarjeta PVC vertical.\r\n${BL? 'Con sangrado de 2 mm por lado: archivo de 58 x 90 mm (TrimBox marcado en el PDF).' : 'Sin sangrado: archivo a tamano de corte.'}\r\nColor: CMYK (DeviceCMYK, sin perfil ICC). Resolucion: ${Math.round(cards.back.cv.width/((54+2*BL/MM)/25.4))} dpi.\r\nPDF: una credencial por archivo; pagina 1 frente${$('withBack').checked? ', pagina 2 dorso' : ''}.\r\nTIFF: frente de cada credencial y dorso aparte.\r\n\r\nColores de marca en CMYK:\r\n  Negro Tropa      C30 M20 Y20 K100\r\n  Celeste Malvinas C90 M30 Y0 K0\r\n  Sol de Mayo      C0 M45 Y100 K0\r\n  Blanco hueso     C3 M4 Y8 K0\r\n  Verde oliva      C75 M30 Y90 K25\r\n`);
+  say('Comprimiendo…');
+  const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}});
+  save(`gafetes-radio-la-tropa-grafica-cmyk${tag}.zip`, blob);
 }
 
 function cropMarks(pdf,x,y,w,h){
