@@ -264,6 +264,20 @@ label.s{display:inline-flex;align-items:center}
       </div>
       <div class="hint">Elegí un tema a la derecha y tocá <b>CARGAR</b>. Al marcar <b>Incorrecta</b> el reloj se frena y aparece la respuesta en pantalla; con <span class="kbd">Espacio</span> sigue con la próxima letra. Las letras pasadas vuelven en la siguiente vuelta.</div>
     </section>
+    <section class="box" aria-labelledby="h-obs" style="flex-basis:100%">
+      <h2 id="h-obs">Conexión con OBS</h2>
+      <div class="row">
+        <div><label class="f" for="obsHost">Compu de OBS</label><input class="t" id="obsHost" type="text" value="localhost"></div>
+        <div><label class="f" for="obsPort">Puerto</label><input class="t" id="obsPort" type="number" value="4455"></div>
+        <div><label class="f" for="obsPw">Contraseña del servidor WebSocket</label><input class="t" id="obsPw" type="password" autocomplete="off" placeholder="La de OBS"></div>
+        <div style="display:flex;align-items:flex-end"><button class="s" id="obsGo" type="button" style="width:100%">Conectar</button></div>
+      </div>
+      <div class="hint" id="obsStatus" role="status">Sin conectar</div>
+      <div class="hint">OBS y tu navegador no comparten datos, así que el panel le habla a OBS por su servidor WebSocket. <b>Una sola vez:</b> en OBS, <i>Herramientas → Configuración del servidor WebSocket</i> → tildá <i>Habilitar servidor WebSocket</i> y copiá la contraseña (botón <i>Mostrar información de conexión</i>). La contraseña queda guardada solo en este navegador.<br>
+      <b>Link para la fuente de navegador de OBS</b> (incluye la contraseña, no lo compartas):</div>
+      <div class="row" style="margin-top:6px"><input class="t" id="obsLink" type="text" readonly aria-label="Link para OBS"><button class="s" id="obsCopy" type="button" style="flex:0 0 auto">Copiar link</button></div>
+      <div class="row" style="margin-top:6px"><select class="t" id="obsMode" aria-label="Tipo de pantalla" style="flex:0 1 320px"><option value="overlay">Overlay sobre la cámara</option><option value="pantalla">Pantalla completa con fondo</option><option value="pantalla-transparente">Pantalla completa sin fondo</option></select></div>
+    </section>
     <section class="box" aria-labelledby="h-conf">
       <h2 id="h-conf">Partida</h2>
       <label class="f" id="temasLab">Tema</label>
@@ -281,7 +295,7 @@ label.s{display:inline-flex;align-items:center}
       <div class="row" style="margin-top:14px">
         <button class="s" id="bReveal" type="button">Mostrar respuesta</button>
       </div>
-      <div class="hint"><b>Overlay sobre cámara:</b> con el link <a href="#overlay">Overlay sobre cámara</a> la rueda queda sin fondo, alrededor del invitado; ponela como fuente de navegador encima de la cámara en OBS. <br><b>Para OBS:</b> agregá una <i>Fuente de navegador</i> con el link de <a href="#pantalla">Solo pantalla</a> (1920 × 1080) y manejá el juego desde este panel en tu navegador. Las dos ventanas tienen que estar en la misma compu y el mismo navegador; si no, usá la opción <i>Interactuar</i> de OBS y los atajos de teclado.</div>
+      <div class="hint"><b>Overlay sobre cámara:</b> con el link <a href="#overlay">Overlay sobre cámara</a> la rueda queda sin fondo, alrededor del invitado; ponela como fuente de navegador encima de la cámara en OBS.  <br><b>Audio en OBS:</b> en las propiedades de la fuente de navegador tildá <i>Controlar audio mediante OBS</i>; así la rueda aparece en el Mezclador de audio con su propio volumen.</div>
     </section>
   </div>
 
@@ -338,8 +352,38 @@ let S=LS.get('rt.state',null);
 if(!S||!S.st) S=null;
 function rueda(){return ruedas.find(x=>x.id===S.rid)||ruedas[0];}
 function remainingMs(){return S.running? Math.max(0,S.endsAt-Date.now()) : S.remaining;}
-function commit(){S.v=Date.now(); LS.set('rt.state',S); if(chan) try{chan.postMessage({type:'state',S});}catch(e){} paint();}
-function onRemote(ns){ if(ns && (!S || ns.v>=S.v)){ S=ns; paint(); } }
+function commit(){S.v=Date.now(); LS.set('rt.state',S); if(chan) try{chan.postMessage({type:'state',S});}catch(e){} OBS.send({type:'state',S}); paint();}
+function isScreen(){ return document.body.classList.contains('only-screen'); }
+function onRemote(ns,force){ if(ns && (force || !S || ns.v>=S.v)){ S=ns; LS.set('rt.state',S); paint(); } }
+/* ---------- puente con OBS (obs-websocket v5, viene incluido en OBS 28 o más nuevo) ---------- */
+const OBS={ws:null,ok:false,tries:0,cfg:null,
+  async hash(s){ const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)); let x=''; new Uint8Array(b).forEach(c=>x+=String.fromCharCode(c)); return btoa(x); },
+  status(txt,ok){ const el=document.getElementById('obsStatus'); if(el){ el.textContent=txt; el.style.color= ok?'#009CFC':'#bbb'; } },
+  connect(cfg){
+    this.cfg=cfg; try{ if(this.ws) this.ws.close(); }catch(e){}
+    this.ok=false; this.status('Conectando…');
+    let ws; try{ ws=new WebSocket(`ws://${cfg.host||'localhost'}:${cfg.port||4455}`); }catch(e){ this.status('No se pudo abrir la conexión'); return; }
+    this.ws=ws;
+    ws.onmessage=async ev=>{ let m; try{ m=JSON.parse(ev.data);}catch(e){return;}
+      if(m.op===0){ const d={rpcVersion:1,eventSubscriptions:1};
+        if(m.d.authentication){ if(!cfg.pw){ this.status('OBS pide contraseña: escribila y reconectá'); ws.close(); return; }
+          const sec=await this.hash(cfg.pw+m.d.authentication.salt); d.authentication=await this.hash(sec+m.d.authentication.challenge); }
+        ws.send(JSON.stringify({op:1,d})); }
+      else if(m.op===2){ this.ok=true; this.tries=0; this.status('Conectado a OBS ✔',true);
+        if(isScreen()) this.send({type:'hello'}); else { this.send({type:'ruedas',ruedas}); if(S) this.send({type:'state',S}); } }
+      else if(m.op===5 && m.d.eventType==='CustomEvent'){ const e=m.d.eventData||{}; if(e.app!=='rueda-tropa') return;
+        if(e.type==='state') onRemote(e.S, isScreen());
+        if(e.type==='ruedas' && Array.isArray(e.ruedas)){ ruedas=e.ruedas; LS.set('rt.ruedas',ruedas); fillSel(); paint(); }
+        if(e.type==='hello' && !isScreen() && S){ this.send({type:'ruedas',ruedas}); this.send({type:'state',S}); } }
+    };
+    ws.onclose=ev=>{ const was=this.ok; this.ok=false;
+      if(ev.code===4009) { this.status('Contraseña incorrecta'); return; }
+      this.status(was?'Se cortó la conexión, reintentando…':'Sin conexión con OBS (¿está activado el servidor WebSocket?)');
+      if(this.cfg && this.cfg.auto!==false){ this.tries++; setTimeout(()=>{ if(!this.ok && this.cfg) this.connect(this.cfg); }, Math.min(10000,1500*this.tries)); } };
+    ws.onerror=()=>{};
+  },
+  send(data){ if(!this.ok||!this.ws) return; try{ this.ws.send(JSON.stringify({op:6,d:{requestType:'BroadcastCustomEvent',requestId:'rt'+Date.now()+Math.random(),requestData:{eventData:Object.assign({app:'rueda-tropa'},data)}}})); }catch(e){} }
+};
 if(chan) chan.onmessage=e=>{ if(e.data&&e.data.type==='state') onRemote(e.data.S); if(e.data&&e.data.type==='ruedas'){ ruedas=e.data.ruedas; fillSel(); paint(); } };
 window.addEventListener('storage',e=>{ if(e.key==='rt.state'&&e.newValue){ try{onRemote(JSON.parse(e.newValue));}catch(_){} } if(e.key==='rt.ruedas'&&e.newValue){ try{ruedas=JSON.parse(e.newValue); fillSel(); paint();}catch(_){} } });
 
@@ -550,7 +594,7 @@ function loadEditor(){
     tr.append(tdL,tdT,tdQ,tdA); tb.append(tr);
   });
 }
-function saveRuedas(msg){ LS.set('rt.ruedas',ruedas); if(chan) try{chan.postMessage({type:'ruedas',ruedas});}catch(e){} fillSel(); if(msg) $('edMsg').textContent=msg; }
+function saveRuedas(msg){ LS.set('rt.ruedas',ruedas); if(chan) try{chan.postMessage({type:'ruedas',ruedas});}catch(e){} OBS.send({type:'ruedas',ruedas}); fillSel(); if(msg) $('edMsg').textContent=msg; }
 function readEditor(){
   const rows=[...$('edBody').querySelectorAll('tr')];
   return rows.map((tr,i)=>{ const [se,iq,ia]=tr.querySelectorAll('select,input'); return {l:LETTERS[i],t:se.value,q:iq.value.trim(),a:ia.value.trim().toUpperCase()}; });
@@ -592,6 +636,18 @@ const unlock=()=>{ try{ ac(); }catch(e){} removeEventListener('pointerdown',unlo
 addEventListener('pointerdown',unlock); addEventListener('keydown',unlock);
 $('selRueda').value=S.rid; loadEditor();
 route(); paint();
+/* conexión OBS */
+(function(){
+  const qs=new URLSearchParams(location.search);
+  if(isScreen()){ OBS.connect({host:qs.get('host')||'localhost',port:qs.get('port')||4455,pw:qs.get('pw')||''}); return; }
+  const cfg=LS.get('rt.obs',{host:'localhost',port:4455,pw:''});
+  $('obsHost').value=cfg.host; $('obsPort').value=cfg.port; $('obsPw').value=cfg.pw;
+  const link=()=>{ const u=new URL(location.href); u.hash=$('obsMode').value; u.search=''; const p=new URLSearchParams(); const h=$('obsHost').value.trim(); if(h&&h!=='localhost') p.set('host',h); if(String($('obsPort').value)!=='4455') p.set('port',$('obsPort').value); if($('obsPw').value) p.set('pw',$('obsPw').value); u.search=p.toString(); $('obsLink').value=u.toString(); };
+  ['obsHost','obsPort','obsPw','obsMode'].forEach(id=>$(id).addEventListener('input',link)); $('obsMode').addEventListener('change',link); link();
+  $('obsGo').onclick=()=>{ const c={host:$('obsHost').value.trim()||'localhost',port:parseInt($('obsPort').value,10)||4455,pw:$('obsPw').value}; LS.set('rt.obs',c); OBS.connect(c); link(); };
+  $('obsCopy').onclick=async()=>{ link(); try{ await navigator.clipboard.writeText($('obsLink').value); $('obsStatus').textContent='Link copiado. Pegalo en la fuente de navegador de OBS.'; }catch(e){ $('obsLink').select(); } };
+  if(cfg.pw||cfg.used) OBS.connect(cfg);
+})();
 document.fonts && document.fonts.ready.then(()=>layout());
 }
 </script>
