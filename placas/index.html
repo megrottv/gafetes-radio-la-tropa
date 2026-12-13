@@ -158,9 +158,26 @@ body.tpl-video .only-video,body.tpl-entrevista .only-ent,body.tpl-noticia .only-
         <div><label class="f" for="zoom" style="margin-top:4px">Zoom</label><input type="range" id="zoom" min="100" max="300" value="100"></div>
       </div>
       <div class="hint">Arrastrá la foto en la vista previa para acomodarla.</div>
+      <div id="ghBox" style="margin-top:14px;padding:12px;border:1px solid #333;border-radius:10px;background:#0d0d0d">
+        <div style="font:600 12px 'JetBrains Mono',monospace;letter-spacing:.14em;color:#aaa;text-transform:uppercase">Repositorio GitHub</div>
+        <div id="ghState" class="hint" style="margin:6px 0 8px">Sin conectar.</div>
+        <div id="ghForm">
+          <label class="f" for="ghRepo" style="margin-top:4px">Repositorio (usuario/nombre)</label>
+          <input class="t" id="ghRepo" type="text" value="megrottv/gafetes-radio-la-tropa" autocomplete="off" spellcheck="false">
+          <label class="f" for="ghToken">Token de GitHub</label>
+          <input class="t" id="ghToken" type="password" placeholder="github_pat_…" autocomplete="off" spellcheck="false">
+          <label class="check" style="margin-top:8px"><input type="checkbox" id="ghRemember" checked> Recordar en esta compu</label>
+          <button type="button" class="b p" id="ghConnect" style="width:100%;margin-top:10px">Conectar repositorio</button>
+        </div>
+        <button type="button" class="b" id="ghOut" style="width:100%;display:none">Desconectar</button>
+        <div id="ghGal" style="display:none;margin-top:10px">
+          <div class="hint" style="margin:0 0 6px">Fotos en el repo (clic para usar):</div>
+          <div id="ghGrid" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;max-height:220px;overflow:auto"></div>
+        </div>
+      </div>
       <div id="fsBox" style="margin-top:14px;padding:12px;border:1px solid #333;border-radius:10px;background:#0d0d0d">
-        <div style="font:600 12px 'JetBrains Mono',monospace;letter-spacing:.14em;color:#aaa;text-transform:uppercase">Carpeta Placas</div>
-        <div id="fsState" class="hint" style="margin:6px 0 8px">Sin carpeta: las placas se descargan como siempre.</div>
+        <div style="font:600 12px 'JetBrains Mono',monospace;letter-spacing:.14em;color:#aaa;text-transform:uppercase">Carpeta en la compu (opcional)</div>
+        <div id="fsState" class="hint" style="margin:6px 0 8px">Sin carpeta.</div>
         <button type="button" class="b" id="fsPick" style="width:100%">Elegir carpeta en la compu</button>
         <div id="gal" style="display:none;margin-top:10px">
           <div class="hint" style="margin:0 0 6px">Fotos cargadas (clic para usar):</div>
@@ -244,7 +261,7 @@ function chips(){ const box=$('tagChips'); box.textContent=''; TAGS[tpl].forEach
 function pickColor(c){ $('tagColor').querySelector(`[data-c="${c}"]`).click(); }
 
 /* ---------- foto ---------- */
-$('photo').addEventListener('change',()=>{ const f=$('photo').files[0]; if(!f) return; fsSaveUpload(f); const img=new Image(); img.onload=()=>{ photo=img; px=0; py=0; $('zoom').value=100; $('photoLab').textContent=f.name.slice(0,28); draw(); }; img.src=URL.createObjectURL(f); });
+$('photo').addEventListener('change',()=>{ const f=$('photo').files[0]; if(!f) return; fsSaveUpload(f); ghSaveUpload(f); const img=new Image(); img.onload=()=>{ photo=img; px=0; py=0; $('zoom').value=100; $('photoLab').textContent=f.name.slice(0,28); draw(); }; img.src=URL.createObjectURL(f); });
 $('photoLab').addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); $('photo').click(); } });
 $('photoClear').onclick=()=>{ photo=null; $('photo').value=''; $('photoLab').textContent='Subir foto'; draw(); };
 let drag=null;
@@ -416,6 +433,41 @@ function drawMarco(opts={}){
   if(lr) drawLines(lr,tx,end+24*u+lr.size*1.15,lr.size*1.35,SUB,HL);
 }
 
+/* ---------- repositorio GitHub ---------- */
+let GH=null; // {repo, token, branch}
+const ghAPI=(p,o={})=>fetch('https://api.github.com'+p,{...o,headers:{'Authorization':'Bearer '+GH.token,'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28',...(o.headers||{})}});
+const encPath=p=>p.split('/').map(encodeURIComponent).join('/');
+function b64(blob){ return new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(String(r.result).split(',')[1]); r.onerror=rej; r.readAsDataURL(blob); }); }
+async function ghPut(path,blob,msg){ const body={message:msg,content:await b64(blob),branch:GH.branch};
+  const r=await ghAPI(`/repos/${GH.repo}/contents/${encPath(path)}`,{method:'PUT',body:JSON.stringify(body)});
+  if(r.status===422){ // ya existe: sumar sufijo
+    const i=path.lastIndexOf('.'); return ghPut(path.slice(0,i)+'-'+Date.now().toString(36)+path.slice(i),blob,msg); }
+  if(!r.ok) throw new Error('GitHub '+r.status); return path; }
+function shrink(file){ return new Promise(res=>{ const img=new Image(); img.onload=()=>{ const M=2400, s=Math.min(1,M/Math.max(img.width,img.height)); if(s===1 && file.size<2.5e6){ res(file); return; }
+    const c=document.createElement('canvas'); c.width=Math.round(img.width*s); c.height=Math.round(img.height*s); c.getContext('2d').drawImage(img,0,0,c.width,c.height); c.toBlob(b=>res(b||file),'image/jpeg',0.9); };
+  img.onerror=()=>res(file); img.src=URL.createObjectURL(file); }); }
+async function ghSaveUpload(f){ if(!GH) return; try{ say('Subiendo foto a GitHub…'); const b=await shrink(f); const base=f.name.replace(/\.[^.]+$/,'').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^\w\-]+/g,'_').slice(0,40)||'foto';
+  const ext= b===f ? (f.name.match(/\.[^.]+$/)||['.jpg'])[0].toLowerCase() : '.jpg';
+  await ghPut(`Placas/Cargadas/${stamp()}-${base}${ext}`,b,'Placa: foto cargada'); say('Foto subida a GitHub: Placas/Cargadas'); ghGallery(); }catch(e){ say('No se pudo subir la foto a GitHub ('+e.message+').'); } }
+async function ghSaveDownload(name,blob){ if(!GH) return false; try{ say('Subiendo a GitHub…'); const i=name.lastIndexOf('.'); await ghPut(`Placas/Descargadas/${name.slice(0,i)}-${stamp()}${name.slice(i)}`,blob,'Placa: '+name); return true; }catch(e){ say('No se pudo subir a GitHub ('+e.message+'), descargo normal.'); return false; } }
+async function ghGallery(){ const grid=$('ghGrid'); try{ const r=await ghAPI(`/repos/${GH.repo}/contents/Placas/Cargadas?ref=${GH.branch}`); if(r.status===404){ $('ghGal').style.display='none'; return; }
+  const list=(await r.json()).filter(x=>x.type==='file'&&/\.(jpe?g|png|webp|gif|avif)$/i.test(x.name)).sort((a,b)=>b.name.localeCompare(a.name)).slice(0,24);
+  grid.textContent=''; $('ghGal').style.display=list.length?'block':'none';
+  for(const it of list){ const b=document.createElement('button'); b.type='button'; b.title=it.name; b.setAttribute('aria-label','Usar '+it.name); b.style.cssText='aspect-ratio:1;border:2px solid #333;border-radius:6px;padding:0;cursor:pointer;background:#222 center/cover no-repeat'; grid.append(b);
+    ghAPI(`/repos/${GH.repo}/contents/${encPath(it.path)}?ref=${GH.branch}`,{headers:{'Accept':'application/vnd.github.raw'}}).then(x=>x.blob()).then(bl=>{ const url=URL.createObjectURL(bl); b.style.backgroundImage='url("'+url+'")';
+      b.onclick=()=>{ const img=new Image(); img.onload=()=>{ photo=img; px=0; py=0; $('zoom').value=100; $('photoLab').textContent=it.name.slice(16,44)||it.name; draw(); }; img.src=url; }; }).catch(()=>{}); } }catch(e){ $('ghGal').style.display='none'; } }
+async function ghConnect(repo,token,remember){ GH={repo:repo.trim().replace(/^https?:\/\/github\.com\//,'').replace(/\/$/,''),token:token.trim(),branch:'main'};
+  try{ const r=await ghAPI(`/repos/${GH.repo}`); if(!r.ok) throw new Error(r.status===401?'el token no es válido':r.status===404?'no encuentro el repositorio (¿el token tiene acceso?)':'error '+r.status);
+    const j=await r.json(); GH.branch=j.default_branch||'main'; if(j.permissions && !j.permissions.push) throw new Error('el token no tiene permiso de escritura');
+    $('ghState').textContent='Conectado a '+GH.repo+(j.private?'':' (público: lo que subas se puede ver)')+'. Se guarda en Placas/Cargadas y Placas/Descargadas.';
+    $('ghForm').style.display='none'; $('ghOut').style.display='block';
+    try{ if(remember) localStorage.setItem('placas-gh',JSON.stringify({repo:GH.repo,token:GH.token})); else localStorage.removeItem('placas-gh'); }catch(e){}
+    ghGallery(); return true;
+  }catch(e){ GH=null; $('ghState').textContent='No se pudo conectar: '+(e.message==='Failed to fetch'?'sin acceso a GitHub desde acá (abrí la página de GitHub Pages)':e.message)+'.'; return false; } }
+$('ghConnect').onclick=()=>{ if(!$('ghToken').value.trim()){ $('ghState').textContent='Pegá el token primero.'; return; } ghConnect($('ghRepo').value,$('ghToken').value,$('ghRemember').checked); };
+$('ghOut').onclick=()=>{ GH=null; try{ localStorage.removeItem('placas-gh'); }catch(e){} $('ghToken').value=''; $('ghForm').style.display='block'; $('ghOut').style.display='none'; $('ghGal').style.display='none'; $('ghState').textContent='Desconectado (el token se borró de esta compu).'; };
+(()=>{ try{ const s=JSON.parse(localStorage.getItem('placas-gh')||'null'); if(s&&s.token){ $('ghRepo').value=s.repo; ghConnect(s.repo,s.token,true); } }catch(e){} })();
+
 /* ---------- carpeta Placas (File System Access) ---------- */
 let dirRoot=null;
 const IDB={ db:null, open(){ return new Promise((res,rej)=>{ if(this.db) return res(this.db); const r=indexedDB.open('placas-tropa',1); r.onupgradeneeded=()=>r.result.createObjectStore('kv'); r.onsuccess=()=>{this.db=r.result;res(this.db);}; r.onerror=()=>rej(r.error); }); },
@@ -451,7 +503,7 @@ else {
 let dl=null; const say=t=>{$('status').textContent=t;};
 async function getDl(){ if(dl!==null) return dl; try{ dl= window.claude ? await window.claude.use('downloads') : false; }catch(e){ dl=false; } return dl; }
 function slug(s){ return (s||'placa').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/\*/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40); }
-async function save(name,blob){ if(await fsSaveDownload(name,blob)) return; const d=await getDl();
+async function save(name,blob){ const g=await ghSaveDownload(name,blob); const fs=await fsSaveDownload(name,blob); if(g||fs){ say('Guardada en '+[g&&'GitHub',fs&&'la carpeta'].filter(Boolean).join(' y ')+': Placas/Descargadas/'+name); return; } const d=await getDl();
   if(d){ try{ await d.save({filename:name,data:blob}); say('Listo: '+name); }catch(e){ say(e&&e.code==='declined'?'Descarga cancelada.':'No se pudo descargar.'); } return; }
   const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download=name; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(url);a.remove();},2000); say('Listo: '+name); }
 function fname(ext,extra=''){ const base= tpl==='entrevista' ? $('who').value : $('title').value; return `radio-la-tropa-${tpl}-${slug(base)}-${W}x${H}${extra}.${ext}`; }
