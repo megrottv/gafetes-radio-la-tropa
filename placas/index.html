@@ -161,6 +161,12 @@ body.tpl-video .only-video,body.tpl-entrevista .only-ent,body.tpl-noticia .only-
       <div id="ghBox" style="margin-top:14px;padding:12px;border:1px solid #333;border-radius:10px;background:#0d0d0d">
         <div style="font:600 12px 'JetBrains Mono',monospace;letter-spacing:.14em;color:#aaa;text-transform:uppercase">Repositorio GitHub</div>
         <div id="ghState" class="hint" style="margin:6px 0 8px">Sin conectar.</div>
+        <div id="ghUnlock" style="display:none">
+          <label class="f" for="ghPass" style="margin-top:4px">Contraseña de la radio</label>
+          <input class="t" id="ghPass" type="password" autocomplete="current-password">
+          <button type="button" class="b p" id="ghUnlockBtn" style="width:100%;margin-top:10px">Desbloquear</button>
+          <button type="button" class="b" id="ghManual" style="width:100%;margin-top:6px;min-height:40px;font-size:11px">Conectar con token a mano</button>
+        </div>
         <div id="ghForm">
           <label class="f" for="ghRepo" style="margin-top:4px">Repositorio (usuario/nombre)</label>
           <input class="t" id="ghRepo" type="text" value="megrottv/gafetes-radio-la-tropa" autocomplete="off" spellcheck="false">
@@ -169,7 +175,21 @@ body.tpl-video .only-video,body.tpl-entrevista .only-ent,body.tpl-noticia .only-
           <label class="check" style="margin-top:8px"><input type="checkbox" id="ghRemember" checked> Recordar en esta compu</label>
           <button type="button" class="b p" id="ghConnect" style="width:100%;margin-top:10px">Conectar repositorio</button>
         </div>
-        <button type="button" class="b" id="ghOut" style="width:100%;display:none">Desconectar</button>
+        <div id="ghShare" style="display:none;margin-top:6px">
+          <button type="button" class="b" id="ghShareOpen" style="width:100%">Usar en cualquier compu</button>
+          <div id="ghShareBox" style="display:none;margin-top:8px">
+            <div class="hint">Elegí una contraseña larga (mínimo 12 caracteres, mejor una frase). Es lo único que vas a tener que escribir en otra compu.</div>
+            <label class="f" for="ghP1">Contraseña</label><input class="t" id="ghP1" type="password" autocomplete="new-password">
+            <label class="f" for="ghP2">Repetila</label><input class="t" id="ghP2" type="password" autocomplete="new-password">
+            <button type="button" class="b p" id="ghMake" style="width:100%;margin-top:10px">Generar código cifrado</button>
+            <div id="ghCodeWrap" style="display:none;margin-top:10px">
+              <div class="hint">Copiá este código y mandáselo a Claude para que lo suba (no contiene el token a la vista, está cifrado):</div>
+              <textarea class="t" id="ghCode" rows="4" readonly style="font:12px 'JetBrains Mono',monospace"></textarea>
+              <button type="button" class="b" id="ghCopy" style="width:100%;margin-top:6px">Copiar código</button>
+            </div>
+          </div>
+        </div>
+        <button type="button" class="b" id="ghOut" style="width:100%;display:none;margin-top:6px">Desconectar</button>
         <div id="ghGal" style="display:none;margin-top:10px">
           <div class="hint" style="margin:0 0 6px">Fotos en el repo (clic para usar):</div>
           <div id="ghGrid" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;max-height:220px;overflow:auto"></div>
@@ -460,13 +480,32 @@ async function ghConnect(repo,token,remember){ GH={repo:repo.trim().replace(/^ht
   try{ const r=await ghAPI(`/repos/${GH.repo}`); if(!r.ok) throw new Error(r.status===401?'el token no es válido':r.status===404?'no encuentro el repositorio (¿el token tiene acceso?)':'error '+r.status);
     const j=await r.json(); GH.branch=j.default_branch||'main'; if(j.permissions && !j.permissions.push) throw new Error('el token no tiene permiso de escritura');
     $('ghState').textContent='Conectado a '+GH.repo+(j.private?'':' (público: lo que subas se puede ver)')+'. Se guarda en Placas/Cargadas y Placas/Descargadas.';
-    $('ghForm').style.display='none'; $('ghOut').style.display='block';
+    $('ghForm').style.display='none'; $('ghUnlock').style.display='none'; $('ghOut').style.display='block'; $('ghShare').style.display='block';
     try{ if(remember) localStorage.setItem('placas-gh',JSON.stringify({repo:GH.repo,token:GH.token})); else localStorage.removeItem('placas-gh'); }catch(e){}
     ghGallery(); return true;
   }catch(e){ GH=null; $('ghState').textContent='No se pudo conectar: '+(e.message==='Failed to fetch'?'sin acceso a GitHub desde acá (abrí la página de GitHub Pages)':e.message)+'.'; return false; } }
 $('ghConnect').onclick=()=>{ if(!$('ghToken').value.trim()){ $('ghState').textContent='Pegá el token primero.'; return; } ghConnect($('ghRepo').value,$('ghToken').value,$('ghRemember').checked); };
-$('ghOut').onclick=()=>{ GH=null; try{ localStorage.removeItem('placas-gh'); }catch(e){} $('ghToken').value=''; $('ghForm').style.display='block'; $('ghOut').style.display='none'; $('ghGal').style.display='none'; $('ghState').textContent='Desconectado (el token se borró de esta compu).'; };
-(()=>{ try{ const s=JSON.parse(localStorage.getItem('placas-gh')||'null'); if(s&&s.token){ $('ghRepo').value=s.repo; ghConnect(s.repo,s.token,true); } }catch(e){} })();
+$('ghOut').onclick=()=>{ GH=null; try{ localStorage.removeItem('placas-gh'); }catch(e){} $('ghToken').value=''; $('ghForm').style.display=LLAVE?'none':'block'; $('ghUnlock').style.display=LLAVE?'block':'none'; $('ghShare').style.display='none'; $('ghOut').style.display='none'; $('ghGal').style.display='none'; $('ghState').textContent='Desconectado (el token se borró de esta compu).'; };
+/* llave cifrada (AES-GCM + PBKDF2) para cualquier compu */
+let LLAVE=null;
+const u8=b=>new Uint8Array(b), toB64=a=>btoa(String.fromCharCode(...a)), fromB64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function kdf(pass,salt,it){ const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pass),'PBKDF2',false,['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:it,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']); }
+async function seal(obj,pass){ const salt=crypto.getRandomValues(u8(16)), iv=crypto.getRandomValues(u8(12)), it=600000; const k=await kdf(pass,salt,it);
+  const ct=u8(await crypto.subtle.encrypt({name:'AES-GCM',iv},k,new TextEncoder().encode(JSON.stringify(obj))));
+  return JSON.stringify({v:1,it,salt:toB64(salt),iv:toB64(iv),ct:toB64(ct)}); }
+async function open_(L,pass){ const k=await kdf(pass,fromB64(L.salt),L.it); const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:fromB64(L.iv)},k,fromB64(L.ct)); return JSON.parse(new TextDecoder().decode(pt)); }
+$('ghShareOpen').onclick=()=>{ const b=$('ghShareBox'); b.style.display=b.style.display==='none'?'block':'none'; };
+$('ghMake').onclick=async()=>{ const a=$('ghP1').value, b=$('ghP2').value; if(a.length<12){ $('ghState').textContent='La contraseña tiene que tener al menos 12 caracteres.'; return; } if(a!==b){ $('ghState').textContent='Las contraseñas no coinciden.'; return; }
+  $('ghMake').textContent='Cifrando…'; $('ghCode').value=await seal({repo:GH.repo,token:GH.token},a); $('ghMake').textContent='Generar código cifrado'; $('ghCodeWrap').style.display='block'; $('ghP1').value=''; $('ghP2').value=''; };
+$('ghCopy').onclick=async()=>{ try{ await navigator.clipboard.writeText($('ghCode').value); $('ghCopy').textContent='¡Copiado!'; }catch(e){ $('ghCode').select(); document.execCommand('copy'); $('ghCopy').textContent='¡Copiado!'; } setTimeout(()=>$('ghCopy').textContent='Copiar código',2000); };
+$('ghUnlockBtn').onclick=async()=>{ const p=$('ghPass').value; if(!p) return; $('ghUnlockBtn').textContent='Abriendo…';
+  try{ const s=await open_(LLAVE,p); $('ghPass').value=''; $('ghRepo').value=s.repo; await ghConnect(s.repo,s.token,$('ghRemember').checked); }
+  catch(e){ $('ghState').textContent='Contraseña incorrecta.'; } $('ghUnlockBtn').textContent='Desbloquear'; };
+$('ghPass').addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); $('ghUnlockBtn').click(); } });
+$('ghManual').onclick=()=>{ $('ghUnlock').style.display='none'; $('ghForm').style.display='block'; };
+(async()=>{ try{ const s=JSON.parse(localStorage.getItem('placas-gh')||'null'); if(s&&s.token){ $('ghRepo').value=s.repo; ghConnect(s.repo,s.token,true); return; } }catch(e){}
+  try{ const r=await fetch('llave.json',{cache:'no-store'}); if(r.ok){ LLAVE=await r.json(); if(LLAVE&&LLAVE.ct&&!GH){ $('ghForm').style.display='none'; $('ghUnlock').style.display='block'; $('ghState').textContent='Escribí la contraseña para conectar el repositorio.'; } } }catch(e){} })();
 
 /* ---------- carpeta Placas (File System Access) ---------- */
 let dirRoot=null;
