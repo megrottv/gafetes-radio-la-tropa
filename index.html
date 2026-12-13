@@ -142,14 +142,15 @@ button.b:hover{filter:brightness(1.12)}
       <input type="number" id="blank" min="0" max="30" value="2">
       <div class="hint">Salen con el recuadro beige y líneas para escribir nombre y rol.</div>
 
-      <label class="check"><input type="checkbox" id="withBack" checked> Incluir dorso al imprimir</label>
+      <label class="check"><input type="checkbox" id="withBack" checked> Incluir dorso</label>
+      <label class="check"><input type="checkbox" id="bleed"> Agregar sangrado de 2 mm (para gráfica)</label>
 
       <div class="btns">
         <button type="button" class="b primary" id="btnPrint">Descargar PDF para imprimir</button>
-        <button type="button" class="b" id="btnAll">Descargar todos (ZIP)</button>
+        <button type="button" class="b" id="btnAll">ZIP para la gráfica</button>
       </div>
       <div class="status" id="status" role="status" aria-live="polite"></div>
-      <div class="hint">El PDF arma hojas A4 con los gafetes a tamaño real (54 × 86 mm, tarjeta PVC vertical) y marcas de corte. Imprimilo al <b>100 %</b> (sin "ajustar a la página").</div>
+      <div class="hint"><b>ZIP para la gráfica:</b> un PDF por credencial a tamaño exacto (54 × 86 mm; página 1 frente, página 2 dorso) y su PNG en alta. <b>PDF para imprimir:</b> hojas A4 con 9 gafetes y marcas de corte, para imprimir en casa al 100 %. Si la gráfica pide sangrado, activalo: el fondo se extiende 2 mm por lado (58 × 90 mm).</div>
     </form>
     <section class="out" aria-label="Vista previa">
       <div class="grid" id="grid"></div>
@@ -165,6 +166,7 @@ button.b:hover{filter:brightness(1.12)}
 const S = 6, BW = 204, BH = 325; // base units → 1224×1950 px
 const C = {black:'#0A0A0A', cream:'#F2EEE6', cel:'#009CFC', celDark:'#0067A8', sol:'#F09C00', olive:'#306030', ink:'#0A0A0A', grey:'#5C5C5C'};
 let bandColor = '#009CFC';
+const MM = BW/54; let BL = 0; // bleed in base units
 const logo = document.getElementById('logo');
 const $ = id => document.getElementById(id);
 
@@ -177,12 +179,12 @@ function spacedW(ctx, text, sp){let w=0; for(const c of text) w+=ctx.measureText
 function bandTextColor(bg){ return bg==='#306030' ? '#FFFFFF' : C.ink; }
 
 function frontBase(ctx){
-  ctx.fillStyle=C.black; ctx.fillRect(0,0,BW,BH);
+  ctx.fillStyle=C.black; ctx.fillRect(-BL,-BL,BW+2*BL,BH+2*BL);
   const g=ctx.createRadialGradient(BW/2,60,0,BW/2,60,170); g.addColorStop(0,'rgba(0,156,252,0.16)'); g.addColorStop(1,'rgba(0,156,252,0)');
-  ctx.fillStyle=g; ctx.fillRect(0,0,BW,BH);
+  ctx.fillStyle=g; ctx.fillRect(-BL,-BL,BW+2*BL,BH+2*BL);
   ctx.drawImage(logo,(BW-78)/2,13,78,78);
   // band
-  ctx.fillStyle=bandColor; ctx.fillRect(0,100,BW,50);
+  ctx.fillStyle=bandColor; ctx.fillRect(-BL,100,BW+2*BL,50);
   const word=($('word').value||'PRENSA').toUpperCase();
   let fs=40; ctx.font=`400 ${fs}px Anton`;
   while(spacedW(ctx,word,fs*0.06)>BW-20 && fs>18){fs-=1; ctx.font=`400 ${fs}px Anton`;}
@@ -195,8 +197,8 @@ function frontBase(ctx){
 }
 
 function drawFront(canvas, name, role){
-  canvas.width=BW*S; canvas.height=BH*S;
-  const ctx=canvas.getContext('2d'); ctx.setTransform(S,0,0,S,0,0);
+  canvas.width=Math.round((BW+2*BL)*S); canvas.height=Math.round((BH+2*BL)*S);
+  const ctx=canvas.getContext('2d'); ctx.setTransform(S,0,0,S,BL*S,BL*S);
   frontBase(ctx);
   const bx=12, by=160, bw=BW-24, bh=114;
   ctx.fillStyle=C.cream; rr(ctx,bx,by,bw,bh,5); ctx.fill();
@@ -236,11 +238,11 @@ function drawFront(canvas, name, role){
 }
 
 function drawBack(canvas){
-  canvas.width=BW*S; canvas.height=BH*S;
-  const ctx=canvas.getContext('2d'); ctx.setTransform(S,0,0,S,0,0);
-  ctx.fillStyle=C.black; ctx.fillRect(0,0,BW,BH);
+  canvas.width=Math.round((BW+2*BL)*S); canvas.height=Math.round((BH+2*BL)*S);
+  const ctx=canvas.getContext('2d'); ctx.setTransform(S,0,0,S,BL*S,BL*S);
+  ctx.fillStyle=C.black; ctx.fillRect(-BL,-BL,BW+2*BL,BH+2*BL);
   const g=ctx.createRadialGradient(BW/2,110,0,BW/2,110,200); g.addColorStop(0,'rgba(0,156,252,0.18)'); g.addColorStop(1,'rgba(0,156,252,0)');
-  ctx.fillStyle=g; ctx.fillRect(0,0,BW,BH);
+  ctx.fillStyle=g; ctx.fillRect(-BL,-BL,BW+2*BL,BH+2*BL);
   ctx.drawImage(logo,(BW-104)/2,34,104,104);
   ctx.textAlign='left'; ctx.fillStyle='#fff'; ctx.font='400 26px Anton';
   const t='RADIO LA TROPA'; ctx.fillText(t,BW/2-ctx.measureText(t).width/2,172);
@@ -286,30 +288,46 @@ function render(){
     const cv=document.createElement('canvas'); cv.setAttribute('role','img'); cv.setAttribute('aria-label',p.name?`Gafete de ${p.name}`:'Gafete en blanco');
     drawFront(cv,p.name,p.role);
     const meta=document.createElement('div'); meta.className='meta'; meta.textContent=p.name? (p.role? p.role : 'Sin cargo') : 'En blanco (fibrón)';
-    const bt=document.createElement('button'); bt.type='button'; bt.textContent='Descargar PNG';
-    const fname=`gafete-${word}-${String(i+1).padStart(2,'0')}-${slug(p.name)}.png`;
-    bt.onclick=()=>download(cv,fname);
-    card.append(cv,meta,bt); grid.append(card); cards.push({cv,fname});
+    const base=`gafete-${word}-${String(i+1).padStart(2,'0')}-${slug(p.name)}`;
+    const row=document.createElement('div'); row.style.cssText='display:flex;gap:8px';
+    const b1=document.createElement('button'); b1.type='button'; b1.textContent='PNG'; b1.style.flex='1'; b1.onclick=()=>download(cv,base+'.png');
+    const b2=document.createElement('button'); b2.type='button'; b2.textContent='PDF'; b2.style.flex='1'; b2.onclick=async()=>{ say('Preparando '+base+'.pdf…'); save(base+'.pdf', singlePdf(cv)); };
+    row.append(b1,b2);
+    card.append(cv,meta,row); grid.append(card); cards.push({cv,base,fname:base+'.png'});
   });
   const card=document.createElement('div'); card.className='card';
   const cv=document.createElement('canvas'); cv.setAttribute('role','img'); cv.setAttribute('aria-label','Dorso del gafete'); drawBack(cv);
   const meta=document.createElement('div'); meta.className='meta'; meta.textContent='Dorso (igual para todos)';
-  const bt=document.createElement('button'); bt.type='button'; bt.textContent='Descargar PNG'; bt.onclick=()=>download(cv,'gafete-dorso.png');
+  const bt=document.createElement('button'); bt.type='button'; bt.textContent='PNG'; bt.onclick=()=>download(cv,'gafete-dorso.png');
   card.append(cv,meta,bt); grid.append(card); cards.back={cv};
 }
 
+function singlePdf(cv, withBackOverride){
+  const {jsPDF}=window.jspdf;
+  const bmm=BL/MM, w=54+2*bmm, h=86+2*bmm;
+  const pdf=new jsPDF({unit:'mm',format:[w,h],orientation:'portrait'});
+  pdf.addImage(cv.toDataURL('image/png'),'PNG',0,0,w,h,undefined,'FAST');
+  const wb = withBackOverride===undefined ? $('withBack').checked : withBackOverride;
+  if(wb){ pdf.addPage([w,h],'portrait'); pdf.addImage(cards.back.cv.toDataURL('image/png'),'PNG',0,0,w,h,undefined,'FAST'); }
+  pdf.setProperties({title:'Gafete Radio La Tropa', creator:'Radio La Tropa'});
+  return pdf.output('blob');
+}
 async function downloadAll(){
-  if(!window.JSZip){ say('No se pudo cargar el compresor ZIP.'); return; }
-  say('Armando el ZIP…');
-  const zip=new JSZip();
-  for(const c of cards){ zip.file(c.fname, await blobOf(c.cv)); }
-  zip.file('gafete-dorso.png', await blobOf(cards.back.cv));
+  if(!window.JSZip || !window.jspdf){ say('No se pudieron cargar las herramientas de descarga.'); return; }
+  say('Armando el ZIP para la gráfica…');
+  const zip=new JSZip(); const tag=BL? '-con-sangrado' : '';
+  for(const c of cards){
+    zip.file(`PDF/${c.base}${tag}.pdf`, singlePdf(c.cv));
+    zip.file(`PNG/${c.base}${tag}.png`, await blobOf(c.cv));
+  }
+  zip.file(`PNG/gafete-dorso${tag}.png`, await blobOf(cards.back.cv));
+  zip.file('LEEME.txt', `Gafetes Radio La Tropa\r\nTamaño final (corte): 54 x 86 mm, tarjeta PVC vertical.\r\n${BL? 'Con sangrado de 2 mm por lado: archivo de 58 x 90 mm.' : 'Sin sangrado: archivo a tamaño de corte.'}\r\nPDF: una credencial por archivo; pagina 1 frente${$('withBack').checked? ', pagina 2 dorso' : ''}.\r\nPNG: ${cards.back.cv.width} x ${cards.back.cv.height} px, colores RGB.\r\n`);
   const blob=await zip.generateAsync({type:'blob'});
-  save('gafetes-radio-la-tropa.zip', blob);
+  save(`gafetes-radio-la-tropa-grafica${tag}.zip`, blob);
 }
 
 function cropMarks(pdf,x,y,w,h){
-  pdf.setDrawColor(120); pdf.setLineWidth(0.15); const m=3, g=1;
+  pdf.setDrawColor(120); pdf.setLineWidth(0.15); const m=3, g=1+BL/MM;
   [[x,y],[x+w,y],[x,y+h],[x+w,y+h]].forEach(([cx,cy])=>{
     const sx = cx===x ? -1 : 1, sy = cy===y ? -1 : 1;
     pdf.line(cx+sx*g, cy, cx+sx*(g+m), cy); pdf.line(cx, cy+sy*g, cx, cy+sy*(g+m));
@@ -320,12 +338,12 @@ async function doPrint(){
   say('Armando el PDF…');
   const {jsPDF}=window.jspdf;
   const pdf=new jsPDF({unit:'mm',format:'a4',orientation:'portrait'});
-  const W=54,H=86,gap=8, cols=3, rows=3;
+  const W=54,H=86,gap=10, cols=3, rows=3;
   const x0=(210-(cols*W+(cols-1)*gap))/2, y0=(297-(rows*H+(rows-1)*gap))/2;
   const fronts=cards.map(c=>c.cv.toDataURL('image/png'));
   const back=cards.back.cv.toDataURL('image/png');
   const per=cols*rows; let first=true;
-  const place=(src,i,mirror)=>{ const r=Math.floor(i/cols), c=i%cols; const cc=mirror? cols-1-c : c; const x=x0+cc*(W+gap), y=y0+r*(H+gap); pdf.addImage(src,'PNG',x,y,W,H,undefined,'FAST'); cropMarks(pdf,x,y,W,H); };
+  const place=(src,i,mirror)=>{ const r=Math.floor(i/cols), c=i%cols; const cc=mirror? cols-1-c : c; const x=x0+cc*(W+gap), y=y0+r*(H+gap); const bm=BL/MM; pdf.addImage(src,'PNG',x-bm,y-bm,W+2*bm,H+2*bm,undefined,'FAST'); cropMarks(pdf,x,y,W,H); };
   for(let i=0;i<fronts.length;i+=per){
     const chunk=fronts.slice(i,i+per);
     if(!first) pdf.addPage(); first=false;
@@ -347,6 +365,7 @@ $('preset').addEventListener('change',e=>{
 });
 ['people','word','blank'].forEach(id=>$(id).addEventListener('input',render));
 $('btnPrint').addEventListener('click',doPrint);
+$('bleed').addEventListener('change',e=>{ BL = e.target.checked ? 2*MM : 0; render(); });
 $('btnAll').addEventListener('click',downloadAll);
 
 (async()=>{
