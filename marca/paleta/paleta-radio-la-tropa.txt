@@ -1,0 +1,39 @@
+PALETA RADIO LA TROPA
+=====================
+
+Negro Tropa
+  HEX  #0A0A0A
+  RGB  10, 10, 10
+  CMYK 0, 0, 0, 96
+  Uso  Fondo principal
+
+Blanco Hueso
+  HEX  #F2EEE6
+  RGB  242, 238, 230
+  CMYK 0, 2, 5, 5
+  Uso  Fondos de respiro, memoria
+
+Celeste Malvinas
+  HEX  #009CFC
+  RGB  0, 156, 252
+  CMYK 100, 38, 0, 1
+  Uso  Acento principal
+
+Sol de Mayo
+  HEX  #F09C00
+  RGB  240, 156, 0
+  CMYK 0, 35, 100, 6
+  Uso  Solo para destacar
+
+Verde Oliva
+  HEX  #306030
+  RGB  48, 96, 48
+  CMYK 50, 0, 50, 62
+  Uso  Detalles y líneas finas
+
+Azul Anillo
+  HEX  #1860F0
+  RGB  24, 96, 240
+  CMYK 90, 60, 0, 6
+  Uso  Secundario (solo degradés)
+

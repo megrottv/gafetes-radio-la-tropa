@@ -1,4 +1,15 @@
-# Generador de gafetes · Radio La Tropa
+# Radio La Tropa · Kit de marca y herramientas
+
+| Sección | Link |
+|---|---|
+| Marca (logo, colores, tipografías, fondos, voz) | https://megrottv.github.io/gafetes-radio-la-tropa/marca/ |
+| Redes (carruseles, Facebook, videos del stream) | https://megrottv.github.io/gafetes-radio-la-tropa/redes/ |
+| Gafetes de prensa (listos) | https://megrottv.github.io/gafetes-radio-la-tropa/gafetes/ |
+| Generador de gafetes | https://megrottv.github.io/gafetes-radio-la-tropa/ |
+| Placas para redes | https://megrottv.github.io/gafetes-radio-la-tropa/placas/ |
+| La Rueda de la Tropa | https://megrottv.github.io/gafetes-radio-la-tropa/rueda/ |
+
+## Generador de gafetes
 
 Página para generar credenciales de **PRENSA**, **INVITADO** y más, con la estética de Radio La Tropa.
 
